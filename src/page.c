@@ -260,6 +260,9 @@ static char *page_head(const struct page *pg, const struct row *r) {
 	case ROW_SECTION:
 		buf_adds(&b, pc->head && *pc->head ? pc->head : "TEXT");
 		break;
+	case ROW_NOTE:
+		buf_adds(&b, pc->head);
+		break;
 	}
 	return buf_take(&b);
 }
@@ -332,15 +335,8 @@ static size_t page_one(const char *s, size_t n) {
 	return l ? l : 1;
 }
 
-static void page_wrap(struct page *pg, struct page_at *at, const char *s) {
-	if (!s)
-		return;
-	struct buf flat = {0};
-	struct span *sp = NULL;
-	int nsp = 0;
-	page_flatten(pg, s, &flat, &sp, &nsp);
-	const char *f = flat.s ? flat.s : "";
-	size_t n = flat.n;
+static void page_wrap_flat(struct page *pg, struct page_at *at, const char *f,
+                           size_t n, const struct span *sp, int nsp) {
 	int avail = pg->list_width - at->indent * PAGE_INDENT;
 	int hang = at->hang <= avail / 2 ? at->hang : PAGE_INDENT;
 	for (size_t i = 0; i <= n && !pg->oom;) {
@@ -377,9 +373,41 @@ static void page_wrap(struct page *pg, struct page_at *at, const char *s) {
 		}
 		i = end + 1;
 	}
+}
+
+static void page_wrap(struct page *pg, struct page_at *at, const char *s) {
+	if (!s)
+		return;
+	struct buf flat = {0};
+	struct span *sp = NULL;
+	int nsp = 0;
+	page_flatten(pg, s, &flat, &sp, &nsp);
+	page_wrap_flat(pg, at, flat.s ? flat.s : "", flat.n, sp, nsp);
 	if (flat.oom)
 		pg->oom = 1;
 	buf_free(&flat);
+	free(sp);
+}
+
+static void page_usage(struct page *pg) {
+	const struct shape *sh = &pg->shape;
+	if (!sh->text || !*sh->text)
+		return;
+	struct span *sp =
+	    sh->nholes ? malloc((size_t)sh->nholes * sizeof(*sp)) : NULL;
+	if (sh->nholes && !sp) {
+		pg->oom = 1;
+		return;
+	}
+	for (int i = 0; i < sh->nholes; i++) {
+		sp[i].col = (int)sh->holes[i].col;
+		sp[i].len = (int)sh->holes[i].len;
+		sp[i].link = -(i + 1);
+	}
+	struct page_at at = {-1, 0, 0, PAGE_INDENT, 0, 1};
+	if (pg->t->name)
+		at.hang = text_width(pg->t->name, strlen(pg->t->name)) + 1;
+	page_wrap_flat(pg, &at, sh->text, strlen(sh->text), sp, sh->nholes);
 	free(sp);
 }
 
@@ -433,7 +461,7 @@ int page_expands(const struct page *pg, int row) {
 	const struct row *r = &pg->rows[row];
 	if (r->kind == ROW_SHELF || r->kind == ROW_GROUP || r->kind == ROW_SECTION)
 		return 1;
-	if (r->kind != ROW_FLAG && r->kind != ROW_ITEM)
+	if (r->kind != ROW_FLAG && r->kind != ROW_ITEM && r->kind != ROW_NOTE)
 		return 0;
 	const struct ttome_piece *pc = &pg->t->pieces[r->ref];
 	return (pc->text && *pc->text) || pc->nexamples || pc->nblocks;
@@ -571,8 +599,11 @@ static void page_library_rows(struct page *pg, const struct openset *open) {
 	free(ids);
 }
 
-static void page_cover_rows(struct page *pg, const struct openset *open) {
+static void page_cover_rows(struct page *pg, const struct openset *open,
+                            const struct build *b) {
 	const struct ttome *t = pg->t;
+	if (b->note >= 0 && b->note < t->npieces)
+		page_add_row(pg, ROW_NOTE, b->note, -1, open);
 	for (int i = 0; i < t->npieces; i++) {
 		const struct ttome_piece *pc = &t->pieces[i];
 		if ((pc->kind == TTOME_FLAG || pc->kind == TTOME_KEY) &&
@@ -625,7 +656,7 @@ const char *page_up(const struct ttome *t, int mode) {
 
 int page_build(struct page *pg, const struct catalog *cat,
                const struct ttome *t, int mode, const struct openset *open,
-               int width) {
+               int width, const struct build *b) {
 	page_free(pg);
 	pg->cat = cat;
 	pg->t = t;
@@ -635,21 +666,18 @@ int page_build(struct page *pg, const struct catalog *cat,
 		page_related(pg);
 	page_widths(pg, width);
 	if (t) {
-		const struct ttome_pattern *u =
-		    pg->mode >= 0 ? &t->pieces[pg->mode].usage : &t->usage;
-		if (u->src) {
-			struct buf b = {0};
-			page_pattern(&b, u);
-			char *s = buf_take(&b);
-			if (!s)
-				pg->oom = 1;
-			struct page_at at = {-1, 0, 0, PAGE_INDENT, 0, 1};
-			if (t->name)
-				at.hang = text_width(t->name, strlen(t->name)) + 1;
-			page_wrap(pg, &at, s);
-			free(s);
-		}
-		page_cover_rows(pg, open);
+		struct build none;
+		build_init(&none);
+		if (!b)
+			b = &none;
+		if (build_shape(t, pg->mode, b, &pg->shape) < 0)
+			pg->oom = 1;
+		else
+			page_usage(pg);
+		page_cover_rows(pg, open, b);
+		for (int r = 0; r < pg->nrows; r++)
+			pg->rows[r].mark = pg->rows[r].kind == ROW_FLAG &&
+			                   build_marked(b, pg->rows[r].ref);
 	} else {
 		page_library_rows(pg, open);
 	}
@@ -665,7 +693,7 @@ int page_build(struct page *pg, const struct catalog *cat,
 		free(head);
 		if (row->open && t &&
 		    (row->kind == ROW_FLAG || row->kind == ROW_ITEM ||
-		     row->kind == ROW_SECTION))
+		     row->kind == ROW_SECTION || row->kind == ROW_NOTE))
 			page_detail(pg, &at);
 	}
 	return pg->oom ? -1 : 0;
@@ -689,6 +717,7 @@ void page_free(struct page *pg) {
 	free(pg->rel);
 	free(pg->usage);
 	free(pg->rows);
+	shape_free(&pg->shape);
 	memset(pg, 0, sizeof(*pg));
 }
 
@@ -702,10 +731,19 @@ static int page_anchor_row(const struct page *pg, const struct ttome_piece *pc,
 		return row_key(ROW_MODE, i);
 	case TTOME_SECTION:
 		return page_see_also(pc) ? -1 : row_key(ROW_SECTION, i);
+	case TTOME_TASK:
+	case TTOME_CONCEPT:
+		return row_key(ROW_NOTE, i);
 	default:
 		return page_group_of(pc->kind) >= 0 ? row_key(ROW_ITEM, i) : -1;
 	}
 	(void)pg;
+}
+
+int page_piece_key(const struct page *pg, int piece) {
+	if (!pg->t || piece < 0 || piece >= pg->t->npieces)
+		return -1;
+	return page_anchor_row(pg, &pg->t->pieces[piece], piece);
 }
 
 int page_find(const struct page *pg, const char *anchor) {

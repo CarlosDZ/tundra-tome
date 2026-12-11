@@ -3,6 +3,7 @@
 
 #include <tundra/tome.h>
 
+#include "build.h"
 #include "catalog.h"
 
 #define PAGE_INDENT 2
@@ -17,7 +18,8 @@ enum row_kind {
 	ROW_MODE,
 	ROW_GROUP,
 	ROW_ITEM,
-	ROW_SECTION
+	ROW_SECTION,
+	ROW_NOTE
 };
 
 enum page_group { GROUP_FILES, GROUP_ENV, GROUP_EXIT, GROUP_SIGNALS, GROUPS };
@@ -27,6 +29,7 @@ struct row {
 	int ref;
 	int up;
 	int open;
+	int mark;
 	int line;
 };
 
@@ -65,6 +68,7 @@ struct page {
 	int nrows;
 	struct line *lines;
 	int nlines;
+	struct shape shape;
 	int oom;
 };
 
@@ -76,10 +80,11 @@ void openset_free(struct openset *o);
 
 int page_build(struct page *pg, const struct catalog *cat,
                const struct ttome *t, int mode, const struct openset *open,
-               int width);
+               int width, const struct build *b);
 void page_free(struct page *pg);
 int page_expands(const struct page *pg, int row);
 int page_find(const struct page *pg, const char *anchor);
+int page_piece_key(const struct page *pg, int piece);
 const char *page_row_name(const struct page *pg, int row);
 const char *page_up(const struct ttome *t, int mode);
 

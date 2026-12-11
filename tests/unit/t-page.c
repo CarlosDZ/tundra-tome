@@ -1,3 +1,4 @@
+#include "build.c"
 #include "catalog.c"
 #include "page.c"
 #include "text.c"
@@ -100,7 +101,7 @@ static const char cp_page[] =
 
 static struct cat_entry entries[NTOMES];
 static struct ttome *tomes[NTOMES];
-static struct catalog cat = {entries, NTOMES};
+static struct catalog cat = {entries, NTOMES, NULL, 0};
 static struct page pg;
 static struct openset open;
 
@@ -128,7 +129,7 @@ static const char *row_text(int row) {
 
 static void test_heads(void) {
 	const struct ttome *t = tome("ssh");
-	page_build(&pg, &cat, t, -1, &open, 120);
+	page_build(&pg, &cat, t, -1, &open, 120, NULL);
 	CHECK(strcmp(row_text(0), "-o <option> -- set an option of ssh_config for "
 	                          "this connection only") == 0,
 	      "a flag with an argument shows it after a space");
@@ -146,7 +147,7 @@ static void test_heads(void) {
 	CHECK(!page_expands(&pg, 0) && page_expands(&pg, 2) && page_expands(&pg, 3),
 	      "a flag with only a brief does not unfold");
 
-	page_build(&pg, &cat, t, -1, &open, 50);
+	page_build(&pg, &cat, t, -1, &open, 50, NULL);
 	CHECK(pg.rel_width == 16 && pg.list_width == 32,
 	      "Related takes a third of a narrow screen");
 	int r0 = pg.rows[0].line, r1 = pg.rows[1].line;
@@ -161,7 +162,7 @@ static void test_heads(void) {
 static void test_detail(void) {
 	const struct ttome *t = tome("ssh");
 	openset_set(&open, row_key(ROW_FLAG, piece(t, "-F")), 1);
-	page_build(&pg, &cat, t, -1, &open, 80);
+	page_build(&pg, &cat, t, -1, &open, 80, NULL);
 	int l = pg.rows[2].line;
 	CHECK(pg.rows[2].open && pg.lines[l + 1].indent == 1 &&
 	          pg.lines[l + 1].row == 2 && pg.lines[l + 1].sub == 1 &&
@@ -174,7 +175,7 @@ static void test_detail(void) {
 	      "a link to a path keeps its target");
 	openset_set(&open, row_key(ROW_GROUP, GROUP_FILES), 1);
 	openset_set(&open, row_key(ROW_FLAG, piece(t, "-F")), 0);
-	page_build(&pg, &cat, t, -1, &open, 80);
+	page_build(&pg, &cat, t, -1, &open, 80, NULL);
 	CHECK(pg.nrows == 7 && pg.rows[4].kind == ROW_ITEM && pg.rows[4].up == 3 &&
 	          pg.lines[pg.rows[4].line].indent == 1 &&
 	          strcmp(row_text(4), "~/.ssh/config -- per-user configuration") ==
@@ -186,12 +187,12 @@ static void test_detail(void) {
 static void test_modes(void) {
 	const struct ttome *t = tome("ssh-keygen");
 	int l = piece(t, "-l");
-	page_build(&pg, &cat, t, -1, &open, 80);
+	page_build(&pg, &cat, t, -1, &open, 80, NULL);
 	CHECK(pg.nrows == 4 && pg.rows[3].kind == ROW_MODE &&
 	          strcmp(page_row_name(&pg, 3), "-l") == 0 &&
 	          strcmp(pg.up, "library") == 0,
 	      "a mode is listed after the flags");
-	page_build(&pg, &cat, t, l, &open, 80);
+	page_build(&pg, &cat, t, l, &open, 80, NULL);
 	CHECK(pg.nrows == 2 && strcmp(row_text(0), "-v -- verbose") == 0 &&
 	          strcmp(row_text(1), "-f <file> -- key file") == 0,
 	      "a mode lists only the flags of its usage");
@@ -199,15 +200,15 @@ static void test_modes(void) {
 	          strcmp(pg.usage[0].text, "ssh-keygen -l [-v] -f <file>") == 0 &&
 	          strcmp(pg.up, "ssh-keygen") == 0,
 	      "a mode shows its own usage and goes up to its tome");
-	page_build(&pg, &cat, tome("ssh"), -1, &open, 80);
+	page_build(&pg, &cat, tome("ssh"), -1, &open, 80, NULL);
 	int w = pg.list_width;
-	page_build(&pg, &cat, tome("ssh"), 0, &open, 80);
+	page_build(&pg, &cat, tome("ssh"), 0, &open, 80, NULL);
 	CHECK(pg.list_width == w && pg.nrel == 2,
 	      "a mode keeps the Related of its tome");
 }
 
 static void test_usage(void) {
-	page_build(&pg, &cat, tome("ssh"), -1, &open, 44);
+	page_build(&pg, &cat, tome("ssh"), -1, &open, 44, NULL);
 	CHECK(pg.nusage == 2 &&
 	          strcmp(pg.usage[0].text, "ssh [options] <destination>") == 0 &&
 	          strcmp(pg.usage[1].text, "[<command>]") == 0 &&
@@ -216,38 +217,38 @@ static void test_usage(void) {
 }
 
 static void test_family(void) {
-	page_build(&pg, &cat, tome("ssh"), -1, &open, 80);
+	page_build(&pg, &cat, tome("ssh"), -1, &open, 80, NULL);
 	CHECK(pg.nrel == 2 && strcmp(pg.rel[0], "scp") == 0 &&
 	          strcmp(pg.rel[1], "ssh_config") == 0,
 	      "a tome relates to the tomes linked to it");
-	page_build(&pg, &cat, tome("ssh_config"), -1, &open, 80);
+	page_build(&pg, &cat, tome("ssh_config"), -1, &open, 80, NULL);
 	CHECK(pg.nrel == 2 && strcmp(pg.rel[0], "ssh") == 0 &&
 	          strcmp(pg.rel[1], "scp") == 0 && strcmp(pg.up, "ssh") == 0,
 	      "a linked tome relates to its book and the other linked");
-	page_build(&pg, &cat, tome("git"), -1, &open, 80);
+	page_build(&pg, &cat, tome("git"), -1, &open, 80, NULL);
 	CHECK(pg.nrel == 0 && pg.list_width == 80 && pg.nrows == 1 &&
 	          pg.rows[0].kind == ROW_SUB &&
 	          strcmp(row_text(0), "commit -- record changes") == 0 &&
 	          strcmp(page_row_name(&pg, 0), "git commit") == 0,
 	      "a command lists its subcommands without its own name");
-	page_build(&pg, &cat, tome("git commit"), -1, &open, 80);
+	page_build(&pg, &cat, tome("git commit"), -1, &open, 80, NULL);
 	CHECK(strcmp(pg.up, "git") == 0, "a subcommand goes up to its command");
 }
 
 static void test_library(void) {
-	page_build(&pg, &cat, NULL, -1, &open, 80);
+	page_build(&pg, &cat, NULL, -1, &open, 80, NULL);
 	CHECK(pg.nrows == 3 && strcmp(row_text(0), "Network") == 0 &&
 	          strcmp(row_text(1), "Security") == 0 &&
 	          strcmp(row_text(2), "Development") == 0 && !pg.up,
 	      "the library shows its shelves in order, without the empty ones");
 	openset_set(&open, row_key(ROW_SHELF, 0), 1);
-	page_build(&pg, &cat, NULL, -1, &open, 80);
+	page_build(&pg, &cat, NULL, -1, &open, 80, NULL);
 	CHECK(pg.nrows == 6 && strcmp(row_text(1), "ssh") == 0 &&
 	          strcmp(row_text(3), "ssh_config") == 0 && pg.rows[1].up == 0 &&
 	          pg.lines[pg.rows[1].line].indent == 1,
 	      "an open shelf lists the names of its tomes");
 	openset_set(&open, row_key(ROW_SHELF, 6), 1);
-	page_build(&pg, &cat, NULL, -1, &open, 80);
+	page_build(&pg, &cat, NULL, -1, &open, 80, NULL);
 	CHECK(pg.nrows == 7 && strcmp(row_text(6), "git") == 0,
 	      "a subcommand is not on a shelf");
 	open.n = 0;
@@ -260,7 +261,7 @@ static void test_troff(void) {
 		CHECK(0, "the troff page parses");
 		return;
 	}
-	page_build(&pg, &cat, t, -1, &open, 80);
+	page_build(&pg, &cat, t, -1, &open, 80, NULL);
 	CHECK(pg.nrows == 2 &&
 	          strcmp(row_text(0),
 	                 "-r, --recursive -- copy directories recursively") == 0 &&
@@ -271,7 +272,7 @@ static void test_troff(void) {
 	          strcmp(pg.up, "library") == 0,
 	      "SEE ALSO fills Related once per page");
 	openset_set(&open, row_key(ROW_SECTION, piece(t, "EXAMPLES")), 1);
-	page_build(&pg, &cat, t, -1, &open, 80);
+	page_build(&pg, &cat, t, -1, &open, 80, NULL);
 	int l = pg.rows[1].line;
 	CHECK(pg.nlines == l + 4 && strcmp(text(l + 1), "cp  -r  a  b") == 0 &&
 	          strcmp(text(l + 2), "backup") == 0 &&

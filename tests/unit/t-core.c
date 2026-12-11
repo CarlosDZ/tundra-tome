@@ -1,6 +1,8 @@
+#include "build.c"
 #include "catalog.c"
 #include "core.c"
 #include "page.c"
+#include "search.c"
 #include "text.c"
 #include "width.c"
 
@@ -44,7 +46,19 @@ static const struct fake tomes[] = {
     {"ssh", "name = ssh\n"
             "brief = OpenSSH remote login client\n"
             "shelf = network\n"
-            "usage = ssh [options] <destination:text> [<command:text>]\n"
+            "usage = ssh [options] <destination:ssh-host> [<command:text>]\n"
+            "type ssh-host {\n"
+            "\trun = echo web\n"
+            "}\n"
+            "task Run a command on another machine {\n"
+            "\tkeys = remote command execute\n"
+            "\tcommand = ssh -t <alias:ssh-host> <command:text>\n"
+            "\ttext = \"Runs <command> on <alias>.\"\n"
+            "}\n"
+            "concept known hosts {\n"
+            "\tkeys = fingerprint host key\n"
+            "\ttext = \"The keys of the machines you know.\"\n"
+            "}\n"
             "flag -L <port:port>:<host:host>:<hostport:port> {\n"
             "\tbrief = local port forwarding\n"
             "\texample = ssh -N -L 8080:localhost:80 web\n"
@@ -71,10 +85,13 @@ static const struct fake tomes[] = {
                    "brief = key generation\n"
                    "shelf = security\n"
                    "usage = ssh-keygen [options]\n"
+                   "type hash {\n"
+                   "\tvalues = md5 sha256\n"
+                   "}\n"
                    "flag -v {\n"
                    "\tbrief = verbose\n"
                    "}\n"
-                   "flag -E <hash:text> {\n"
+                   "flag -E <hash:hash> {\n"
                    "\tbrief = hash of the fingerprint\n"
                    "}\n"
                    "flag -f <file:file> {\n"
@@ -85,7 +102,7 @@ static const struct fake tomes[] = {
                    "}\n"
                    "mode -l {\n"
                    "\tbrief = show the fingerprint of a key\n"
-                   "\tusage = ssh-keygen -l [-v] [-E <hash:text>] -f "
+                   "\tusage = ssh-keygen -l [-v] [-E <hash:hash>] -f "
                    "<file:file>\n"
                    "}\n"},
     {"ssh_config", "name = ssh_config\n"
@@ -94,6 +111,7 @@ static const struct fake tomes[] = {
                    "brief = OpenSSH client configuration\n"
                    "shelf = network\n"
                    "usage = Host <alias:text>\n"
+                   "current = ssh -G <alias:ssh-host>\n"
                    "key IdentityFile <file:file> {\n"
                    "\tbrief = private key to use\n"
                    "}\n"},
@@ -118,7 +136,8 @@ static const char ls_page[] = ".TH LS 1\n"
 
 static struct cat_entry entries[NTOMES];
 static struct ttome *parsed[NTOMES];
-static struct catalog cat = {entries, NTOMES};
+static struct cat_piece cpieces[256];
+static struct catalog cat = {entries, NTOMES, cpieces, 0};
 static struct core c;
 static enum core_act last;
 
@@ -137,18 +156,29 @@ static struct ttome *load(const char *name, const char *section) {
 	return ttome_parse(tomes[i].text, strlen(tomes[i].text), &err);
 }
 
+static void answer(void) {
+	static char web[] = "web", db[] = "db";
+	char *v[] = {web, db};
+	if (c.need_values)
+		core_values(&c, v, 2);
+	if (c.need_current)
+		core_current(&c, "identityfile ~/.ssh/id_ed25519\nport 22\n"
+		                 "identityfile ~/.ssh/id_rsa\n");
+}
+
 static void resolve(enum core_act a) {
 	last = a;
-	if (a != CORE_OPEN)
-		return;
-	struct ttome *t = load(c.want.name, c.want.section);
-	if (t) {
-		core_show(&c, t);
-	} else {
-		char msg[300];
-		snprintf(msg, sizeof(msg), "no page for %s", c.want.name);
-		core_fail(&c, msg);
+	if (a == CORE_OPEN) {
+		struct ttome *t = load(c.want.name, c.want.section);
+		if (t) {
+			core_show(&c, t);
+		} else {
+			char msg[300];
+			snprintf(msg, sizeof(msg), "no page for %s", c.want.name);
+			core_fail(&c, msg);
+		}
 	}
+	answer();
 }
 
 static const struct {
@@ -156,8 +186,18 @@ static const struct {
 	uint32_t code;
 	unsigned mods;
 } names[] = {
-    {"Tab", KEY_TAB, 0}, {"Esc", KEY_ESC, 0},    {"Down", KEY_DOWN, 0},
-    {"Up", KEY_UP, 0},   {"C-o", 'o', MOD_CTRL}, {"Enter", KEY_ENTER, 0},
+    {"Tab", KEY_TAB, 0},
+    {"Esc", KEY_ESC, 0},
+    {"Down", KEY_DOWN, 0},
+    {"Up", KEY_UP, 0},
+    {"C-o", 'o', MOD_CTRL},
+    {"Enter", KEY_ENTER, 0},
+    {"S-Enter", KEY_ENTER, MOD_SHIFT},
+    {"S-Tab", KEY_TAB, MOD_SHIFT},
+    {"C-j", 'j', MOD_CTRL},
+    {"C-k", 'k', MOD_CTRL},
+    {"C-u", 'u', MOD_CTRL},
+    {"BS", KEY_BACKSPACE, 0},
 };
 
 static void feed(const char *keys) {
@@ -412,11 +452,160 @@ static void test_layout(void) {
 	      "the list scrolls with the cursor");
 }
 
+static const struct cmd {
+	const char *start;
+	const char *keys;
+	enum core_act act;
+	const char *out;
+	const char *page;
+	const char *msg;
+} cmds[] = {
+    {"ssh", " 8080<Tab>localhost<Tab>80<Tab>web<Enter>", CORE_SEND,
+     "ssh -L 8080:localhost:80 web", "ssh", ""},
+    {"ssh", "<Enter>", CORE_NONE, NULL, "ssh", "fill <destination>"},
+    {"ssh", "<Enter>web<Enter>", CORE_SEND, "ssh web", "ssh", ""},
+    {"ssh", "j <Enter>web<Tab>uptime -p<Enter>", CORE_SEND,
+     "ssh -v web 'uptime -p'", "ssh", ""},
+    {"ssh", " 1<Tab>h<Tab>2<Esc>jj cfg<Enter>web<Enter>", CORE_SEND,
+     "ssh -L 1:h:2 -F cfg web", "ssh", ""},
+    {"ssh", " 99999<Tab>h<Tab>80<Tab>web<Enter>", CORE_NONE, NULL, "ssh",
+     "<port> is not a valid port"},
+    {"ssh", " 8080<Esc>X<Enter>", CORE_NONE, NULL, "ssh", "fill <destination>"},
+    {"ssh", " 8080<Esc> <Enter>web<Enter>", CORE_SEND, "ssh web", "ssh", ""},
+    {"ssh", " 8080<Esc>  <Tab>h<Tab>1<Tab>w<Enter>", CORE_SEND,
+     "ssh -L 8080:h:1 w", "ssh", ""},
+    {"ssh", " 8080<Esc>i<BS>1<Tab>h<Tab>1<Tab>w<Enter>", CORE_SEND,
+     "ssh -L 8081:h:1 w", "ssh", ""},
+    {"ssh", " 80<C-u>9<Tab>h<Tab>1<Tab>w<Enter>", CORE_SEND, "ssh -L 9:h:1 w",
+     "ssh", ""},
+    {"ssh", "<Enter>web<S-Enter>y", CORE_RUN, "ssh web", "ssh", ""},
+    {"ssh", "<Enter>web<Esc>!y", CORE_RUN, "ssh web", "ssh", ""},
+    {"ssh", "<Enter>web<Esc>!n", CORE_NONE, NULL, "ssh", ""},
+    {"ssh", "<Enter>d<C-j><Enter><Enter>", CORE_SEND, "ssh db", "ssh", ""},
+    {"ssh", "/remote order<Enter>web<Tab>htop<Enter>", CORE_SEND,
+     "ssh -t web htop", "ssh", ""},
+    {"ssh", "/remote order<Enter><Esc>X<Enter>", CORE_NONE, NULL, "ssh",
+     "fill <destination>"},
+    {"ssh", "/remote ord<Esc>q", CORE_QUIT, NULL, "ssh", ""},
+    {"", "/remote order<Enter>web<Tab>ls<Enter>", CORE_SEND, "ssh -t web ls",
+     "ssh", ""},
+    {"", "/remote login<Enter>", CORE_OPEN, NULL, "ssh", ""},
+    {"", "/rmote logn<Enter>", CORE_OPEN, NULL, "ssh", ""},
+    {"", "/scure copy<Enter>", CORE_OPEN, NULL, "scp", ""},
+    {"ssh_config", "<Enter>web<Enter>", CORE_COPY, "Host web", "ssh_config",
+     "block copied"},
+    {"ssh_config", " ~/.ssh/id<Enter>web<Enter>", CORE_COPY,
+     "Host web\n    IdentityFile ~/.ssh/id", "ssh_config", "block copied"},
+    {"ssh_config", "<Enter>web<Esc>!", CORE_NONE, NULL, "ssh_config",
+     "a block is copied, not run"},
+    {"ssh-keygen", "jjjjlj s<C-j><Enter><Tab>key<Enter>", CORE_SEND,
+     "ssh-keygen -l -E sha256 -f key", "ssh-keygen -l", ""},
+    {"ssh-keygen", "jjjjlj 1<Tab>k<Enter>", CORE_NONE, NULL, "ssh-keygen -l",
+     "<hash> is not a valid hash"},
+    {"ssh-keygen", "jjjjlj sha256<Esc>h jjjjl<Enter>", CORE_NONE, NULL,
+     "ssh-keygen -l", "fill <file>"},
+    {"git", "j", CORE_NONE, NULL, "git", ""},
+    {"git", "jl <Esc><Enter>", CORE_NONE, NULL, "git commit", "fill <msg>"},
+    {"git", "jl fix it<Enter>", CORE_SEND, "git commit -m 'fix it'",
+     "git commit", ""},
+    {"git", "jl fix<Esc>hl<Enter>", CORE_SEND, "git commit -m fix",
+     "git commit", ""},
+    {"ls", " <Enter>", CORE_SEND, "ls -a", "ls", ""},
+};
+
+static void test_commands(void) {
+	for (size_t i = 0; i < sizeof(cmds) / sizeof(*cmds); i++) {
+		const struct cmd *s = &cmds[i];
+		start(s->start, 100, 40);
+		feed(s->keys);
+		int ok = last == s->act && strcmp(page_name(), s->page) == 0 &&
+		         strcmp(c.msg, s->msg) == 0 &&
+		         (!s->out || (c.out && strcmp(c.out, s->out) == 0));
+		char desc[200];
+		snprintf(desc, sizeof(desc), "%s + %s: %s",
+		         *s->start ? s->start : "library", s->keys,
+		         s->out    ? s->out
+		         : *s->msg ? s->msg
+		                   : s->page);
+		for (char *d = desc; *d; d++)
+			if (*d == '\n')
+				*d = ' ';
+		if (!ok)
+			printf("# got act %d on %s, out \"%s\", msg \"%s\"\n", last,
+			       page_name(), c.out ? c.out : "", c.msg);
+		CHECK(ok, desc);
+	}
+}
+
+static void test_builder(void) {
+	start("ssh", 100, 40);
+	feed("<Enter>");
+	CHECK(c.input == INPUT_HOLE && strcmp(c.vreq.type, "ssh-host") == 0 &&
+	          c.vreq.run && strcmp(c.vreq.run, "echo web") == 0 &&
+	          c.nvals == 2 && c.nmenu == 2,
+	      "a hole with a typed command asks the shell for its values");
+	feed("w");
+	CHECK(c.nmenu == 1 && c.msel < 0 && strcmp(c.vals[c.menu[0]], "web") == 0,
+	      "the menu keeps the values that start with what is written");
+	start("ssh", 100, 40);
+	feed(" 8080<Esc>");
+	CHECK(
+	    c.input == INPUT_LIST && c.pg.rows[0].mark &&
+	        strcmp(c.pg.usage[0].text,
+	               "ssh -L 8080:<host>:<hostport> <destination> [<command>]") ==
+	            0,
+	    "Esc goes back to the list and keeps what was written");
+	feed("<Tab>l<C-o>");
+	CHECK(strcmp(page_name(), "ssh") == 0 && c.pg.rows[0].mark &&
+	          build_get(&c.build, c.pg.shape.holes[0].key) &&
+	          strcmp(build_get(&c.build, c.pg.shape.holes[0].key), "8080") == 0,
+	      "what was built survives a trip to another page");
+	start("ssh", 100, 40);
+	feed(" 99999");
+	CHECK(!core_hole_ok(&c, 0) && core_hole_ok(&c, 1),
+	      "a port out of range is marked");
+	start("ssh_config", 100, 40);
+	feed("<Enter>web<Esc>");
+	char buf[128];
+	const char *v = core_value(&c, 0, buf, sizeof(buf));
+	CHECK(c.cur_cmd && strcmp(c.cur_cmd, "ssh -G web") == 0 && v &&
+	          strcmp(v, "~/.ssh/id_ed25519, ~/.ssh/id_rsa") == 0,
+	      "a file tome shows the current value of each key");
+	start("", 100, 40);
+	feed("/remote");
+	struct hitview hv;
+	core_hit(&c, 0, &hv);
+	int tasks = 0, tomes = 0;
+	for (int i = 0; i < c.nhits; i++) {
+		core_hit(&c, i, &hv);
+		tasks += hv.kind == TTOME_TASK;
+		tomes += hv.kind == -1;
+	}
+	CHECK(c.input == INPUT_SEARCH && c.nhits >= 2 && tasks && tomes,
+	      "the library search lists tomes and tasks");
+	start("scp", 100, 40);
+	feed("/known<Enter>");
+	CHECK(strcmp(page_name(), "ssh") == 0 && c.build.note >= 0 &&
+	          strcmp(cursor(), "known hosts") == 0,
+	      "a concept of the book opens as a note");
+	start("ssh", 100, 40);
+	feed("/forward<Enter>");
+	CHECK(strcmp(cursor(),
+	             "-L <port>:<host>:<hostport> -- local port forwarding") == 0,
+	      "a flag found by its brief takes the cursor");
+	start("ssh", 100, 40);
+	feed("/zzzz<Enter>");
+	CHECK(c.input == INPUT_LIST && c.nhits == 0,
+	      "Enter without results closes the box");
+}
+
 static int sane(void) {
 	if (!c.shown || c.cur < 0 || (c.pg.nlines && c.cur >= c.pg.nlines) ||
 	    c.top < 0 || c.top > c.cur || c.cur >= c.top + core_list_height(&c) ||
 	    c.rcur < 0 || (c.pg.nrel && c.rcur >= c.pg.nrel) ||
-	    c.nhist > CORE_HIST || c.nplaces > CORE_PLACES)
+	    c.nhist > CORE_HIST || c.nplaces > CORE_PLACES ||
+	    (c.input == INPUT_HOLE && core_hole(&c) < 0) ||
+	    (c.input == INPUT_SEARCH && c.hsel >= c.nhits) || (c.msel >= c.nmenu))
 		return 0;
 	for (int r = 0; r < c.pg.nrows; r++)
 		if (c.pg.rows[r].line < 0 || c.pg.rows[r].line >= c.pg.nlines ||
@@ -428,7 +617,7 @@ static int sane(void) {
 static void test_walk(void) {
 	static const char *const starts[] = {"",           "ssh", "git",
 	                                     "ssh-keygen", "ls",  "scp"};
-	static const char keys[] = "jjjkkllhhh2fasq\tO";
+	static const char keys[] = "jjjkkllhhh2fasq\tO /iX!EwN";
 	unsigned seed = 1;
 	int ok = 1, quits = 0;
 	for (int round = 0; round < 60 && ok; round++) {
@@ -444,6 +633,10 @@ static void test_walk(void) {
 				k.code = 'o';
 				k.mods = MOD_CTRL;
 			}
+			if (ch == 'E')
+				k.code = KEY_ESC;
+			if (ch == 'N')
+				k.code = KEY_ENTER;
 			resolve(core_key(&c, &k));
 			quits += last == CORE_QUIT;
 			if ((seed >> 8) % 97 == 0)
@@ -470,12 +663,28 @@ int main(void) {
 		entries[i].shelf = parsed[i]->shelf;
 		entries[i].parent = parsed[i]->parent;
 		entries[i].with = parsed[i]->with;
+		entries[i].paths = parsed[i]->paths;
+		entries[i].npaths = parsed[i]->npaths;
+		for (int k = 0; k < parsed[i]->npieces; k++) {
+			const struct ttome_piece *pc = &parsed[i]->pieces[k];
+			struct cat_piece *cp = &cpieces[cat.np++];
+			cp->entry = i;
+			cp->kind = pc->kind;
+			cp->head = pc->head;
+			cp->brief = pc->brief;
+			cp->keys = pc->keys;
+			cp->text = pc->text;
+			cp->values = pc->values;
+			cp->run = pc->run;
+		}
 	}
 	test_steps();
 	test_actions();
 	test_places();
 	test_hints();
 	test_layout();
+	test_commands();
+	test_builder();
 	test_walk();
 	core_free(&c);
 	for (int i = 0; i < NTOMES; i++)
