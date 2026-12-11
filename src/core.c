@@ -862,7 +862,7 @@ static enum core_act core_send(struct core *c, int run) {
 	if (!c->t)
 		return CORE_NONE;
 	const struct shape *s = &c->pg.shape;
-	if (s->missing >= 0) {
+	if (s->missing >= 0 && run) {
 		char msg[CORE_MSG];
 		snprintf(msg, sizeof(msg), "fill <%.60s>", s->holes[s->missing].name);
 		core_hole_enter(c, s->missing);

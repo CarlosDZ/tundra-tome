@@ -230,50 +230,51 @@ static const struct cmd {
 } cmds[] = {
     {"ssh", " 8080<Tab>localhost<Tab>80<Tab>web<Enter>", CORE_SEND,
      "ssh -L 8080:localhost:80 web", "ssh", ""},
-    {"ssh", "<Enter>", CORE_NONE, NULL, "ssh", "fill <destination>"},
-    {"ssh", "<Enter>web<Enter>", CORE_SEND, "ssh web", "ssh", ""},
-    {"ssh", "j <Enter>web<Tab>uptime -p<Enter>", CORE_SEND,
-     "ssh -v web 'uptime -p'", "ssh", ""},
-    {"ssh", " 1<Tab>h<Tab>2<Esc>jj cfg<Enter>web<Enter>", CORE_SEND,
+    {"ssh", "<Enter>", CORE_SEND, "ssh <destination>", "ssh", ""},
+    {"ssh", "!", CORE_NONE, NULL, "ssh", "fill <destination>"},
+    {"ssh", "iweb<Enter>", CORE_SEND, "ssh web", "ssh", ""},
+    {"ssh", "j iweb<Tab>uptime -p<Enter>", CORE_SEND, "ssh -v web 'uptime -p'",
+     "ssh", ""},
+    {"ssh", " 1<Tab>h<Tab>2<Esc>jj cfg<Tab>web<Enter>", CORE_SEND,
      "ssh -L 1:h:2 -F cfg web", "ssh", ""},
     {"ssh", " 99999<Tab>h<Tab>80<Tab>web<Enter>", CORE_NONE, NULL, "ssh",
      "<port> is not a valid port"},
-    {"ssh", " 8080<Esc>X<Enter>", CORE_NONE, NULL, "ssh", "fill <destination>"},
-    {"ssh", " 8080<Esc> <Enter>web<Enter>", CORE_SEND, "ssh web", "ssh", ""},
+    {"ssh", " 8080<Esc>X<Enter>", CORE_SEND, "ssh <destination>", "ssh", ""},
+    {"ssh", " 8080<Esc> iweb<Enter>", CORE_SEND, "ssh web", "ssh", ""},
     {"ssh", " 8080<Esc>  <Tab>h<Tab>1<Tab>w<Enter>", CORE_SEND,
      "ssh -L 8080:h:1 w", "ssh", ""},
     {"ssh", " 8080<Esc>i<BS>1<Tab>h<Tab>1<Tab>w<Enter>", CORE_SEND,
      "ssh -L 8081:h:1 w", "ssh", ""},
     {"ssh", " 80<C-u>9<Tab>h<Tab>1<Tab>w<Enter>", CORE_SEND, "ssh -L 9:h:1 w",
      "ssh", ""},
-    {"ssh", "<Enter>web<S-Enter>y", CORE_RUN, "ssh web", "ssh", ""},
-    {"ssh", "<Enter>web<Esc>!y", CORE_RUN, "ssh web", "ssh", ""},
-    {"ssh", "<Enter>web<Esc>!n", CORE_NONE, NULL, "ssh", ""},
-    {"ssh", "<Enter>d<C-j><Enter><Enter>", CORE_SEND, "ssh db", "ssh", ""},
+    {"ssh", "iweb<S-Enter>y", CORE_RUN, "ssh web", "ssh", ""},
+    {"ssh", "iweb<Esc>!y", CORE_RUN, "ssh web", "ssh", ""},
+    {"ssh", "iweb<Esc>!n", CORE_NONE, NULL, "ssh", ""},
+    {"ssh", "id<C-j><Enter><Enter>", CORE_SEND, "ssh db", "ssh", ""},
     {"ssh", "/remote order<Enter>web<Tab>htop<Enter>", CORE_SEND,
      "ssh -t web htop", "ssh", ""},
-    {"ssh", "/remote order<Enter><Esc>X<Enter>", CORE_NONE, NULL, "ssh",
-     "fill <destination>"},
+    {"ssh", "/remote order<Enter><Esc>X<Enter>", CORE_SEND, "ssh <destination>",
+     "ssh", ""},
     {"ssh", "/remote ord<Esc>q", CORE_QUIT, NULL, "ssh", ""},
     {"", "/remote order<Enter>web<Tab>ls<Enter>", CORE_SEND, "ssh -t web ls",
      "ssh", ""},
     {"", "/remote login<Enter>", CORE_OPEN, NULL, "ssh", ""},
     {"", "/rmote logn<Enter>", CORE_OPEN, NULL, "ssh", ""},
     {"", "/scure copy<Enter>", CORE_OPEN, NULL, "scp", ""},
-    {"ssh_config", "<Enter>web<Enter>", CORE_COPY, "Host web", "ssh_config",
+    {"ssh_config", "iweb<Enter>", CORE_COPY, "Host web", "ssh_config",
      "block copied"},
-    {"ssh_config", " ~/.ssh/id<Enter>web<Enter>", CORE_COPY,
+    {"ssh_config", " ~/.ssh/id<Tab>web<Enter>", CORE_COPY,
      "Host web\n    IdentityFile ~/.ssh/id", "ssh_config", "block copied"},
-    {"ssh_config", "<Enter>web<Esc>!", CORE_NONE, NULL, "ssh_config",
+    {"ssh_config", "iweb<Esc>!", CORE_NONE, NULL, "ssh_config",
      "a block is copied, not run"},
     {"ssh-keygen", "jjjjlj s<C-j><Enter><Tab>key<Enter>", CORE_SEND,
      "ssh-keygen -l -E sha256 -f key", "ssh-keygen -l", ""},
     {"ssh-keygen", "jjjjlj 1<Tab>k<Enter>", CORE_NONE, NULL, "ssh-keygen -l",
      "<hash> is not a valid hash"},
-    {"ssh-keygen", "jjjjlj sha256<Esc>h jjjjl<Enter>", CORE_NONE, NULL,
+    {"ssh-keygen", "jjjjlj sha256<Esc>h jjjjl!", CORE_NONE, NULL,
      "ssh-keygen -l", "fill <file>"},
     {"git", "j", CORE_NONE, NULL, "git", ""},
-    {"git", "jl <Esc><Enter>", CORE_NONE, NULL, "git commit", "fill <msg>"},
+    {"git", "jl <Esc>!", CORE_NONE, NULL, "git commit", "fill <msg>"},
     {"git", "jl fix it<Enter>", CORE_SEND, "git commit -m 'fix it'",
      "git commit", ""},
     {"git", "jl fix<Esc>hl<Enter>", CORE_SEND, "git commit -m fix",
@@ -307,7 +308,7 @@ static void test_commands(void) {
 
 static void test_builder(void) {
 	start("ssh", 100, 40);
-	feed("<Enter>");
+	feed("i");
 	CHECK(c.input == INPUT_HOLE && strcmp(c.vreq.type, "ssh-host") == 0 &&
 	          c.vreq.run && strcmp(c.vreq.run, "echo web") == 0 &&
 	          c.nvals == 2 && c.nmenu == 2,
@@ -333,7 +334,7 @@ static void test_builder(void) {
 	CHECK(!core_hole_ok(&c, 0) && core_hole_ok(&c, 1),
 	      "a port out of range is marked");
 	start("ssh_config", 100, 40);
-	feed("<Enter>web<Esc>");
+	feed("iweb<Esc>");
 	char buf[128];
 	const char *v = core_value(&c, 0, buf, sizeof(buf));
 	CHECK(c.cur_cmd && strcmp(c.cur_cmd, "ssh -G web") == 0 && v &&

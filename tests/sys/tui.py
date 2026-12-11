@@ -98,7 +98,7 @@ check(t.exit() == 0, "q leaves")
 
 t = Tty(["greet"])
 t.expect("say a word")
-t.send(b"\r")
+t.send(b"i")
 check(t.expect("calm") and t.expect("loud"), "a hole asks the tome for its values")
 t.send(b"hi")
 t.send(b"\x1b")
@@ -114,7 +114,7 @@ check(t.exit() == 0, "and q leaves")
 
 t = Tty(["greet"])
 t.expect("say a word")
-t.send(b"\rhi")
+t.send(b"ihi")
 t.send(b"\x1b[13;2u")
 check(t.expect('run "echo hi"? y/n'), "Shift+Enter of kitty also runs")
 t.send(b"n")
@@ -124,13 +124,13 @@ t.exit()
 line = os.path.join(TMP, "line")
 t = Tty(["greet"], HERMIT_LINE=line)
 t.expect("say a word")
-t.send(b"\rhi\r")
+t.send(b"ihi\r")
 check(t.exit() == 0 and open(line).read() == "echo hi",
       "Enter leaves the command for hermit")
 
 t = Tty(["greet"])
 t.expect("say a word")
-t.send(b"\rhi\r")
+t.send(b"ihi\r")
 st = t.exit()
 out = t.raw.decode("utf-8", "replace")
 check(st == 0 and "echo hi\r\n" in out and "\x1b]52;c;ZWNobyBoaQ==" in out,
@@ -160,11 +160,17 @@ check(t.exit() == 0, "a resize keeps tome alive")
 t = Tty(["slow"])
 t.expect("never come")
 start = time.time()
-t.send(b"\r", 0)
-check(t.expect("fill <thing>", 6) and time.time() - start < 5,
+t.send(b"i", 0)
+check(t.expect("<thing> late", 6) and time.time() - start < 5,
       "a value command that hangs is cut", t)
 t.send(b"\x1bq")
 t.exit()
+
+t = Tty(["greet"], HERMIT_LINE=line)
+t.expect("say a word")
+t.send(b"\r")
+check(t.exit() == 0 and open(line).read() == "echo <word>",
+      "Enter sends empty holes as marks")
 
 t = Tty(["greet"], TERM="linux")
 check(t.expect("<- library"), "the Linux console gets ASCII")

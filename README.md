@@ -36,7 +36,7 @@ tome writes the page as text. `man 5 name` opens the tome of a file called
 | Space | Mark a flag or key and write in its hole |
 | `i` | Write in a hole |
 | `X` | Drop what was built |
-| Enter | On a cover, leave the command for hermit, or copy the block of a file |
+| Enter | On a cover, leave the command for hermit, or copy the block of a file; an empty hole goes as `<name>` |
 | Shift+Enter, `!` | Run the command, after asking |
 | `q`, Ctrl+C | Quit |
 

@@ -99,7 +99,7 @@ static void test_builder(void) {
 	CHECK(strstr(row(f.h - 1), "not valid") != NULL,
 	      "a wrong value is flagged on the bottom line");
 	start("ssh", 90, 24);
-	feed("<Enter>");
+	feed("i");
 	paint(0);
 	CHECK(strstr(row(6), "web") && strstr(row(7), "db") &&
 	          col(6, "web") == col(5, "<destination>") + 1,
@@ -113,12 +113,12 @@ static void test_builder(void) {
 	CHECK(strcmp(row(f.h - 1), "run \"ssh web\"? y/n") == 0,
 	      "running asks first");
 	start("ssh", 90, 24);
-	feed("X<Enter><Esc><Enter>");
+	feed("X!");
 	paint(0);
 	CHECK(strcmp(row(f.h - 1), "fill <destination>") == 0,
 	      "messages go to the bottom line");
 	start("ssh_config", 90, 24);
-	feed("<Enter>web<Esc>");
+	feed("iweb<Esc>");
 	paint(0);
 	CHECK(strstr(row(core_header(&c)), "= ~/.ssh/id_ed") != NULL,
 	      "a key shows its current value");
