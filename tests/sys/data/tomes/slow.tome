@@ -1,0 +1,7 @@
+name = slow
+brief = a tome whose values never come
+shelf = text
+usage = echo <thing:late>
+type late {
+	run = sleep 30
+}

@@ -47,5 +47,37 @@ int main(void) {
 	char *late[] = {"tome", "--version", "x", NULL};
 	CHECK(parse(late) == CLI_USAGE, "--version takes nothing after it");
 
+	char *man[] = {"/usr/bin/man", "ls", NULL};
+	CHECK(parse(man) == CLI_TOME && c.prog == PROG_MAN && !c.section &&
+	          strcmp(c.names[0], "ls") == 0,
+	      "man opens a page");
+	char *man5[] = {"man", "5", "passwd", NULL};
+	CHECK(parse(man5) == CLI_TOME && c.section && strcmp(c.section, "5") == 0 &&
+	          c.nnames == 1 && strcmp(c.names[0], "passwd") == 0,
+	      "man takes a section first");
+	char *man3p[] = {"man", "3p", "printf", NULL};
+	CHECK(parse(man3p) == CLI_TOME && strcmp(c.section, "3p") == 0,
+	      "a section can have a suffix");
+	char *man1[] = {"man", "1", NULL};
+	CHECK(parse(man1) == CLI_TOME && !c.section && strcmp(c.names[0], "1") == 0,
+	      "a lone number is a name");
+	char *mank[] = {"man", "-k", "disk", "usage", NULL};
+	CHECK(parse(mank) == CLI_APROPOS && c.nnames == 2, "man -k searches");
+	char *manf[] = {"man", "-f", "ls", NULL};
+	CHECK(parse(manf) == CLI_WHATIS && c.nnames == 1, "man -f is whatis");
+	char *mankempty[] = {"man", "-k", NULL};
+	CHECK(parse(mankempty) == CLI_USAGE, "man -k needs a word");
+	char *apropos[] = {"apropos", "disk", NULL};
+	CHECK(parse(apropos) == CLI_APROPOS && c.prog == PROG_APROPOS,
+	      "apropos searches");
+	char *aproposnone[] = {"apropos", NULL};
+	CHECK(parse(aproposnone) == CLI_USAGE, "apropos needs a word");
+	char *whatis[] = {"whatis", "ls", "du", NULL};
+	CHECK(parse(whatis) == CLI_WHATIS && c.nnames == 2, "whatis names");
+	char *tomek[] = {"tome", "-k", "disk", NULL};
+	CHECK(parse(tomek) == CLI_USAGE, "-k belongs to man");
+	char *mannone[] = {"man", NULL};
+	CHECK(parse(mannone) == CLI_LIBRARY, "man alone opens the library");
+
 	return test_summary();
 }

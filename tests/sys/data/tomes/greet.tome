@@ -1,0 +1,15 @@
+name = greet
+brief = say a word
+shelf = text
+usage = echo [options] <word:mood>
+type mood {
+	run = printf 'calm\nloud\n'
+}
+flag -n {
+	brief = no trailing newline
+}
+task Say hello to someone {
+	keys = greeting welcome
+	command = echo hello <name:mood>
+	text = "Greets <name>."
+}

@@ -82,6 +82,9 @@ void openset_free(struct openset *o);
 int page_build(struct page *pg, const struct catalog *cat,
                const struct ttome *t, int mode, const struct openset *open,
                int width, const struct build *b);
+int page_build_text(struct page *pg, const struct catalog *cat,
+                    const struct ttome *t, const struct openset *open,
+                    int width);
 void page_free(struct page *pg);
 int page_expands(const struct page *pg, int row);
 int page_find(const struct page *pg, const char *anchor);

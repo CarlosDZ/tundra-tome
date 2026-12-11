@@ -458,6 +458,19 @@ static int page_hang(const char *head) {
 	return b ? text_width(head, (size_t)(b - head) + 4) : PAGE_INDENT;
 }
 
+static int page_same(const char *a, const char *b) {
+	for (;;) {
+		while (*a == ' ' || *a == '\n' || *a == '\t')
+			a++;
+		while (*b == ' ' || *b == '\n' || *b == '\t')
+			b++;
+		if (!*a || !*b)
+			return !*a && !*b;
+		if (*a++ != *b++)
+			return 0;
+	}
+}
+
 int page_expands(const struct page *pg, int row) {
 	const struct row *r = &pg->rows[row];
 	if (r->kind == ROW_SHELF || r->kind == ROW_GROUP || r->kind == ROW_SECTION)
@@ -465,6 +478,12 @@ int page_expands(const struct page *pg, int row) {
 	if (r->kind != ROW_FLAG && r->kind != ROW_ITEM && r->kind != ROW_NOTE)
 		return 0;
 	const struct ttome_piece *pc = &pg->t->pieces[r->ref];
+	const char *only = pc->nblocks == 1 && pc->blocks[0].kind == TTOME_PARA
+	                       ? pc->blocks[0].text
+	                   : !pc->nblocks ? pc->text
+	                                  : NULL;
+	if (!pc->nexamples && pc->brief && only && page_same(only, pc->brief))
+		return 0;
 	return (pc->text && *pc->text) || pc->nexamples || pc->nblocks;
 }
 
@@ -551,10 +570,10 @@ static void page_related(struct page *pg) {
 	free(ids);
 }
 
-static void page_widths(struct page *pg, int width) {
+static void page_widths(struct page *pg, int width, int column) {
 	pg->width = width;
 	pg->rel_width = 0;
-	if (pg->nrel) {
+	if (pg->nrel && column) {
 		int rw = width / 3;
 		if (rw > PAGE_REL_MAX)
 			rw = PAGE_REL_MAX;
@@ -655,9 +674,10 @@ const char *page_up(const struct ttome *t, int mode) {
 	return "library";
 }
 
-int page_build(struct page *pg, const struct catalog *cat,
-               const struct ttome *t, int mode, const struct openset *open,
-               int width, const struct build *b) {
+static int page_make(struct page *pg, const struct catalog *cat,
+                     const struct ttome *t, int mode,
+                     const struct openset *open, int width,
+                     const struct build *b, int column) {
 	page_free(pg);
 	pg->cat = cat;
 	pg->t = t;
@@ -665,7 +685,7 @@ int page_build(struct page *pg, const struct catalog *cat,
 	pg->up = page_up(t, pg->mode);
 	if (t)
 		page_related(pg);
-	page_widths(pg, width);
+	page_widths(pg, width, column);
 	if (t) {
 		struct build none;
 		build_init(&none);
@@ -698,6 +718,18 @@ int page_build(struct page *pg, const struct catalog *cat,
 			page_detail(pg, &at);
 	}
 	return pg->oom ? -1 : 0;
+}
+
+int page_build(struct page *pg, const struct catalog *cat,
+               const struct ttome *t, int mode, const struct openset *open,
+               int width, const struct build *b) {
+	return page_make(pg, cat, t, mode, open, width, b, 1);
+}
+
+int page_build_text(struct page *pg, const struct catalog *cat,
+                    const struct ttome *t, const struct openset *open,
+                    int width) {
+	return page_make(pg, cat, t, -1, open, width, NULL, 0);
 }
 
 void page_free(struct page *pg) {
