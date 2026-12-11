@@ -15,6 +15,7 @@ void build_free(struct build *b) {
 		free(b->vals[i].s);
 	free(b->vals);
 	free(b->marks);
+	free(b->rest);
 	build_init(b);
 }
 
@@ -104,6 +105,8 @@ int build_copy(struct build *dst, const struct build *src) {
 	build_free(dst);
 	dst->task = src->task;
 	dst->note = src->note;
+	if (src->rest && !(dst->rest = strdup(src->rest)))
+		return -1;
 	for (int i = 0; i < src->nmarks; i++)
 		if (build_mark(dst, src->marks[i], 1) < 0)
 			return -1;
@@ -488,6 +491,13 @@ int build_shape(const struct ttome *t, int mode, const struct build *b,
 	walk_pattern(&w, p, -1, 1);
 	if (!w.inserted && walk_outside(&w))
 		walk_insert(&w, 0);
+	if (b->rest && *b->rest && !w.block) {
+		buf_addc(&w.disp, ' ');
+		buf_adds(&w.disp, b->rest);
+		w.pending = 1;
+		walk_flush(&w);
+		buf_adds(&w.cmd, b->rest);
+	}
 	s->text = buf_take(&w.disp);
 	s->cmd = buf_take(&w.cmd);
 	s->holes = w.holes;
@@ -589,4 +599,358 @@ int build_valid(const char *type, const char *values, const char *v) {
 	if (values)
 		return build_in_list(values, v);
 	return 1;
+}
+
+static void load_push(struct lword **v, int *n, int *cap, char *text,
+                      const char *raw, size_t rawn, int *oom) {
+	if (!text) {
+		*oom = 1;
+		return;
+	}
+	if (*n == *cap) {
+		int nc = *cap ? *cap * 2 : 8;
+		struct lword *nv = realloc(*v, (size_t)nc * sizeof(*nv));
+		if (!nv) {
+			free(text);
+			*oom = 1;
+			return;
+		}
+		*v = nv;
+		*cap = nc;
+	}
+	(*v)[(*n)++] = (struct lword){text, raw, rawn};
+}
+
+int build_split(const char *line, struct lword **out, int *n) {
+	int cap = 0, oom = 0;
+	*out = NULL;
+	*n = 0;
+	const char *p = line;
+	for (;;) {
+		while (*p == ' ' || *p == '\t' || *p == '\n')
+			p++;
+		if (!*p)
+			break;
+		const char *start = p;
+		struct buf b = {0};
+		while (*p && *p != ' ' && *p != '\t' && *p != '\n') {
+			if (*p == '\'') {
+				for (p++; *p && (*p != '\'' || p[1] == '\''); p++) {
+					if (*p == '\'')
+						p++;
+					buf_addc(&b, *p);
+				}
+				if (*p)
+					p++;
+			} else if (*p == '"') {
+				for (p++; *p && *p != '"'; p++) {
+					if (*p == '\\' && p[1] && strchr("\"\\$`", p[1]))
+						p++;
+					buf_addc(&b, *p);
+				}
+				if (*p)
+					p++;
+			} else if (*p == '\\' && p[1]) {
+				buf_addc(&b, p[1]);
+				p += 2;
+			} else {
+				buf_addc(&b, *p++);
+			}
+		}
+		char *text = b.s ? buf_take(&b) : strdup("");
+		oom |= b.oom;
+		load_push(out, n, &cap, text, start, (size_t)(p - start), &oom);
+	}
+	if (oom) {
+		build_split_free(*out, *n);
+		*out = NULL;
+		*n = 0;
+		return -1;
+	}
+	return 0;
+}
+
+void build_split_free(struct lword *w, int n) {
+	for (int i = 0; i < n; i++)
+		free(w[i].text);
+	free(w);
+}
+
+int build_mode_of(const struct ttome *t, const struct lword *w, int n,
+                  int *at) {
+	*at = -1;
+	for (int i = 0; i < n; i++)
+		for (int k = 0; k < t->npieces; k++)
+			if (t->pieces[k].kind == TTOME_MODE &&
+			    strcmp(t->pieces[k].head, w[i].text) == 0) {
+				*at = i;
+				return k;
+			}
+	return -1;
+}
+
+struct load {
+	const struct ttome *t;
+	int mode;
+	struct build *b;
+	const struct ttome_pattern *p;
+	const struct lword *w;
+	int n, skip;
+	int oom;
+};
+
+static int load_next(const struct load *l, int i) {
+	for (i++; i < l->n && i == l->skip; i++)
+		;
+	return i < l->n ? i : -1;
+}
+
+static int load_hole_after(const struct ttome_pattern *p, int lit) {
+	if (lit < 0 || lit + 1 >= p->ntoks || p->toks[lit + 1].kind != TTOME_HOLE)
+		return -1;
+	return lit + 1;
+}
+
+static int load_flag_arg(const struct ttome_pattern *p, int tok) {
+	if (tok < 1 || p->toks[tok - 1].kind != TTOME_LIT)
+		return 0;
+	const char *lit = p->toks[tok - 1].text;
+	size_t n = strlen(lit);
+	while (n && lit[n - 1] == ' ')
+		n--;
+	size_t s = n;
+	while (s && lit[s - 1] != ' ' && lit[s - 1] != '[' && lit[s - 1] != '\n')
+		s--;
+	return s < n && lit[s] == '-';
+}
+
+static int load_mark(const char *s, size_t n) {
+	if (n < 3 || s[0] != '<' || s[n - 1] != '>')
+		return 0;
+	for (size_t i = 1; i + 1 < n; i++)
+		if (!isalnum((unsigned char)s[i]) && s[i] != '_' && s[i] != '-')
+			return 0;
+	return 1;
+}
+
+static void load_set(struct load *l, int key, const char *s, size_t n,
+                     int join) {
+	if (load_mark(s, n))
+		return;
+	const char *old = join ? build_get(l->b, key) : NULL;
+	if (!old) {
+		if (build_set(l->b, key, s, n) < 0)
+			l->oom = 1;
+		return;
+	}
+	struct buf v = {0};
+	buf_adds(&v, old);
+	buf_addc(&v, ' ');
+	buf_add(&v, s, n);
+	if (v.oom || build_set(l->b, key, v.s, v.n) < 0)
+		l->oom = 1;
+	buf_free(&v);
+}
+
+static void load_arg(struct load *l, int piece, const char *text) {
+	const struct ttome_pattern *ap = &l->t->pieces[piece].arg;
+	size_t len = strlen(text), pos = 0;
+	int pending = -1;
+	for (int k = 0; k < ap->ntoks; k++) {
+		const struct ttome_tok *tok = &ap->toks[k];
+		if (tok->kind == TTOME_HOLE) {
+			pending = k;
+			continue;
+		}
+		if (tok->kind != TTOME_LIT || !*tok->text)
+			continue;
+		size_t ll = strlen(tok->text);
+		if (pending >= 0) {
+			const char *at = strstr(text + pos, tok->text);
+			if (!at)
+				break;
+			load_set(l, BUILD_KEY(piece, pending), text + pos,
+			         (size_t)(at - text) - pos, 0);
+			pending = -1;
+			pos = (size_t)(at - text) + ll;
+		} else if (strncmp(text + pos, tok->text, ll) == 0) {
+			pos += ll;
+		} else if (k > 0) {
+			break;
+		}
+	}
+	if (pending >= 0 && pos < len)
+		load_set(l, BUILD_KEY(piece, pending), text + pos, len - pos, 0);
+}
+
+static int load_has_hole(const struct ttome_pattern *p) {
+	for (int k = 0; k < p->ntoks; k++)
+		if (p->toks[k].kind == TTOME_HOLE)
+			return 1;
+	return 0;
+}
+
+static int load_target(const struct load *l, int piece) {
+	int li = build_inline(l->t, l->mode, l->b, piece);
+	if (li >= 0)
+		return load_hole_after(l->p, li);
+	return load_has_hole(&l->t->pieces[piece].arg) ? -2 : -1;
+}
+
+static void load_value(struct load *l, int piece, int target, const char *v) {
+	if (target >= 0)
+		load_set(l, BUILD_KEY(-1, target), v, strlen(v), 0);
+	else if (target == -2)
+		load_arg(l, piece, v);
+}
+
+static int load_short(struct load *l, int *i) {
+	const char *s = l->w[*i].text;
+	if (s[1] == '-' || strlen(s) < 3)
+		return 0;
+	int pieces[32];
+	int n = 0;
+	for (const char *c = s + 1; *c && n < 32; c++) {
+		int found = -1;
+		for (int k = 0; k < l->t->npieces && found < 0; k++) {
+			const struct ttome_piece *pc = &l->t->pieces[k];
+			for (int m = 0; pc->kind == TTOME_FLAG && m < pc->nnames; m++)
+				if (pc->names[m][0] == '-' && pc->names[m][1] == *c &&
+				    !pc->names[m][2])
+					found = k;
+		}
+		if (found < 0)
+			return 0;
+		pieces[n++] = found;
+		if (load_target(l, found) != -1) {
+			for (int k = 0; k < n; k++)
+				if (build_mark(l->b, pieces[k], 1) < 0)
+					l->oom = 1;
+			const char *v = c[1] ? c + 1 : NULL;
+			int j = v ? -1 : load_next(l, *i);
+			if (!v && j >= 0) {
+				v = l->w[j].text;
+				*i = j;
+			}
+			if (v)
+				load_value(l, found, load_target(l, found), v);
+			return 1;
+		}
+	}
+	for (int k = 0; k < n; k++)
+		if (build_mark(l->b, pieces[k], 1) < 0)
+			l->oom = 1;
+	return 1;
+}
+
+static int load_flag(struct load *l, int *i) {
+	const char *s = l->w[*i].text;
+	for (int k = 0; k < l->t->npieces; k++) {
+		const struct ttome_piece *pc = &l->t->pieces[k];
+		if (pc->kind != TTOME_FLAG && pc->kind != TTOME_KEY)
+			continue;
+		for (int m = 0; m < pc->nnames; m++) {
+			size_t nl = strlen(pc->names[m]);
+			if (strncmp(s, pc->names[m], nl) != 0)
+				continue;
+			const char *tail = s + nl;
+			int target = load_target(l, k);
+			const struct ttome_tok *lead =
+			    pc->arg.ntoks ? &pc->arg.toks[0] : NULL;
+			if (*tail) {
+				if (target == -1 ||
+				    (pc->sep == ' ' && nl > 2 && *tail != '=') ||
+				    (!pc->sep && nl > 2 && lead && lead->kind == TTOME_LIT &&
+				     strncmp(tail, lead->text, strlen(lead->text)) != 0))
+					continue;
+				if (pc->sep == ' ' && *tail == '=')
+					tail++;
+			}
+			if (build_mark(l->b, k, 1) < 0)
+				l->oom = 1;
+			if (target == -1)
+				return 1;
+			int j = *tail ? -1 : load_next(l, *i);
+			if (*tail) {
+				load_value(l, k, target, tail);
+			} else if (j >= 0) {
+				load_value(l, k, target, l->w[j].text);
+				*i = j;
+			}
+			return 1;
+		}
+	}
+	return load_short(l, i);
+}
+
+static int load_literal(struct load *l, int *i) {
+	for (int k = 0; k < l->p->ntoks; k++) {
+		if (l->p->toks[k].kind != TTOME_LIT ||
+		    !build_has_word(l->p->toks[k].text, l->w[*i].text))
+			continue;
+		int hole = load_hole_after(l->p, k);
+		int j = load_next(l, *i);
+		if (hole >= 0 && j >= 0) {
+			load_value(l, -1, hole, l->w[j].text);
+			*i = j;
+		}
+		return 1;
+	}
+	return 0;
+}
+
+static int load_many(const struct ttome_pattern *p, int tok) {
+	return (tok + 1 < p->ntoks && p->toks[tok + 1].kind == TTOME_REPEAT) ||
+	       (tok + 2 < p->ntoks && p->toks[tok + 1].kind == TTOME_CLOSE &&
+	        p->toks[tok + 2].kind == TTOME_REPEAT);
+}
+
+int build_load(const struct ttome *t, int mode, struct build *b,
+               const struct lword *w, int n, int skip) {
+	struct load l = {t, mode, b, build_base(t, mode, b), w, n, skip, 0};
+	int pos[64], npos = 0;
+	for (int k = 0; k < l.p->ntoks && npos < 64; k++)
+		if (l.p->toks[k].kind == TTOME_HOLE && !load_flag_arg(l.p, k))
+			pos[npos++] = k;
+	struct buf rest = {0};
+	int next = 0, tail = 0, dashdash = 0;
+	for (int i = 0; i < n && !l.oom; i++) {
+		if (i == skip)
+			continue;
+		const char *s = w[i].text;
+		if (tail) {
+			load_set(&l, BUILD_KEY(-1, pos[npos - 1]), s, strlen(s), 1);
+			continue;
+		}
+		if (!dashdash && s[0] == '-' && s[1]) {
+			if (strcmp(s, "--") == 0) {
+				dashdash = 1;
+				continue;
+			}
+			if (load_flag(&l, &i) || load_literal(&l, &i))
+				continue;
+		} else if (next < npos) {
+			int key = BUILD_KEY(-1, pos[next]);
+			load_set(&l, key, s, strlen(s), 1);
+			if (next == npos - 1) {
+				tail = 1;
+			} else if (!load_many(l.p, pos[next])) {
+				next++;
+			} else {
+				int left = 0;
+				for (int j = load_next(&l, i); j >= 0; j = load_next(&l, j))
+					left += w[j].text[0] != '-';
+				if (left <= npos - next - 1)
+					next++;
+			}
+			continue;
+		}
+		if (rest.n)
+			buf_addc(&rest, ' ');
+		buf_add(&rest, w[i].raw, w[i].rawn);
+	}
+	free(b->rest);
+	b->rest = rest.n ? buf_take(&rest) : NULL;
+	buf_free(&rest);
+	return l.oom ? -1 : 0;
 }

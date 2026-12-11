@@ -32,8 +32,15 @@ enum cli_mode cli_parse(int argc, char **argv, struct cli *c) {
 	c->names = argv + argc;
 	c->nnames = 0;
 	c->section = NULL;
+	c->line = NULL;
 	if (argc == 2 && strcmp(argv[1], "--version") == 0)
 		return CLI_VERSION;
+	if (c->prog == PROG_TOME && argc >= 2 && strcmp(argv[1], "--line") == 0) {
+		if (argc != 3 || !argv[2][strspn(argv[2], " \t\n")])
+			return CLI_USAGE;
+		c->line = argv[2];
+		return CLI_LINE;
+	}
 	if (argc == 2 &&
 	    (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0))
 		return CLI_HELP;
@@ -68,6 +75,7 @@ void cli_usage(FILE *f, enum cli_prog prog) {
 	case PROG_TOME:
 		fprintf(f, "usage: tome [name [subcommand...]]\n"
 		           "       tome file\n"
+		           "       tome --line command\n"
 		           "       tome --version\n");
 		break;
 	case PROG_MAN:

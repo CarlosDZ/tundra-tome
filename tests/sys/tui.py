@@ -172,6 +172,12 @@ t.send(b"\r")
 check(t.exit() == 0 and open(line).read() == "echo <word>",
       "Enter sends empty holes as marks")
 
+t = Tty(["--line", "FOO=1 /usr/bin/greet -n hi"], HERMIT_LINE=line)
+check(t.expect("echo -n hi"), "--line loads the line in the builder", t)
+t.send(b"\r")
+check(t.exit() == 0 and open(line).read() == "echo -n hi",
+      "and Enter gives it back")
+
 t = Tty(["greet"], TERM="linux")
 check(t.expect("<- library"), "the Linux console gets ASCII")
 t.send(b"q")

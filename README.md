@@ -10,6 +10,7 @@ same program. Its design is in ADR-055 of
 ```
 tome [name [subcommand...]]
 tome file
+tome --line command
 tome --version
 man [section] name [subcommand...]
 man -k word...
@@ -20,7 +21,9 @@ whatis name...
 
 Without a name, tome opens the library. When its output is not a terminal,
 tome writes the page as text. `man 5 name` opens the tome of a file called
-`name` when there is one.
+`name` when there is one. `tome --line` opens the tome of a command line with
+the line loaded in the builder: its flags marked and its values in their
+holes; what the tome does not know stays at the end as written.
 
 ## Keys
 

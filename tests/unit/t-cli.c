@@ -76,6 +76,15 @@ int main(void) {
 	CHECK(parse(whatis) == CLI_WHATIS && c.nnames == 2, "whatis names");
 	char *tomek[] = {"tome", "-k", "disk", NULL};
 	CHECK(parse(tomek) == CLI_USAGE, "-k belongs to man");
+	char *line[] = {"tome", "--line", "sudo -u root id", NULL};
+	CHECK(parse(line) == CLI_LINE && strcmp(c.line, "sudo -u root id") == 0,
+	      "--line takes a command line");
+	char *lineblank[] = {"tome", "--line", " \t", NULL};
+	CHECK(parse(lineblank) == CLI_USAGE, "a blank line is usage");
+	char *linemore[] = {"tome", "--line", "a", "b", NULL};
+	CHECK(parse(linemore) == CLI_USAGE, "--line takes one argument");
+	char *manline[] = {"man", "--line", "ls", NULL};
+	CHECK(parse(manline) == CLI_USAGE, "--line belongs to tome");
 	char *mannone[] = {"man", NULL};
 	CHECK(parse(mannone) == CLI_LIBRARY, "man alone opens the library");
 

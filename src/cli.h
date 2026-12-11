@@ -6,6 +6,7 @@
 enum cli_mode {
 	CLI_LIBRARY,
 	CLI_TOME,
+	CLI_LINE,
 	CLI_APROPOS,
 	CLI_WHATIS,
 	CLI_VERSION,
@@ -20,6 +21,7 @@ struct cli {
 	char **names;
 	int nnames;
 	const char *section;
+	const char *line;
 };
 
 enum cli_mode cli_parse(int argc, char **argv, struct cli *c);

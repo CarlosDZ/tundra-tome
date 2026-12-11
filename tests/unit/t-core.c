@@ -368,6 +368,42 @@ static void test_builder(void) {
 	      "Enter without results closes the box");
 }
 
+static void line(const char *text) {
+	struct lword *w;
+	int n;
+	if (build_split(text, &w, &n) == 0) {
+		core_line(&c, w, n);
+		build_split_free(w, n);
+	}
+}
+
+static void test_line(void) {
+	start("ssh", 100, 40);
+	line("-L 8080:localhost:80 web");
+	CHECK(c.pg.rows[0].mark &&
+	          strcmp(c.pg.usage[0].text,
+	                 "ssh -L 8080:localhost:80 web [<command>]") == 0,
+	      "a loaded line marks its flags and fills its holes");
+	feed("<Enter>");
+	CHECK(last == CORE_SEND &&
+	          strcmp(c.out, "ssh -L 8080:localhost:80 web") == 0,
+	      "and Enter sends it back");
+	start("ssh-keygen", 100, 40);
+	line("-l -E md5 -f k");
+	feed("<Enter>");
+	CHECK(strcmp(page_name(), "ssh-keygen -l") == 0 && last == CORE_SEND &&
+	          strcmp(c.out, "ssh-keygen -l -E md5 -f k") == 0,
+	      "a mode word opens the cover of the mode");
+	start("ssh", 100, 40);
+	line("web --weird");
+	feed("X<Enter>");
+	CHECK(last == CORE_SEND && strcmp(c.out, "ssh <destination>") == 0,
+	      "X drops what the line brought");
+	start("ls", 100, 40);
+	line("-a");
+	CHECK(c.build.nmarks == 0 && !c.build.rest, "a troff page loads nothing");
+}
+
 static int sane(void) {
 	if (!c.shown || c.cur < 0 || (c.pg.nlines && c.cur >= c.pg.nlines) ||
 	    c.top < 0 || c.top > c.cur || c.cur >= c.top + core_list_height(&c) ||
@@ -429,6 +465,7 @@ int main(void) {
 	test_layout();
 	test_commands();
 	test_builder();
+	test_line();
 	test_walk();
 	fake_free();
 	return test_summary();

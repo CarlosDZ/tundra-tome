@@ -23,6 +23,10 @@ check $? 1 "an unknown page exits 1"
 check "$(./tome | grep -c '^  greet - say a word$')" 1 \
 	"the library lists the tomes as text"
 check "$(./tome greet | head -1)" "greet - say a word" "a tome as text"
+check "$(./tome --line 'ls -l' | head -1)" "ls(1) - list directory contents" \
+	"--line without a terminal is the page as text"
+./tome --line 'nosuch -x' >/dev/null 2>&1
+check $? 1 "--line of an unknown command exits 1"
 
 test -s "$HOME/.cache/tundra/tome/man"
 check $? 0 "the index is kept in the cache"

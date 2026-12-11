@@ -22,6 +22,13 @@ struct build {
 	int nmarks, capmarks;
 	struct hval *vals;
 	int nvals, capvals;
+	char *rest;
+};
+
+struct lword {
+	char *text;
+	const char *raw;
+	size_t rawn;
 };
 
 struct hole {
@@ -58,6 +65,12 @@ int build_inline(const struct ttome *t, int mode, const struct build *b,
 int build_shape(const struct ttome *t, int mode, const struct build *b,
                 struct shape *s);
 void shape_free(struct shape *s);
+int build_split(const char *line, struct lword **out, int *n);
+void build_split_free(struct lword *w, int n);
+int build_mode_of(const struct ttome *t, const struct lword *w, int n,
+                  int *at);
+int build_load(const struct ttome *t, int mode, struct build *b,
+               const struct lword *w, int n, int skip);
 int shape_find(const struct shape *s, int key);
 int build_first_hole(const struct shape *s, const struct ttome *t, int mode,
                      const struct build *b, int piece);

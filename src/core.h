@@ -143,6 +143,7 @@ void core_library(struct core *c);
 enum core_act core_open(struct core *c, const char *link);
 int core_show(struct core *c, struct ttome *t);
 void core_fail(struct core *c, const char *msg);
+void core_line(struct core *c, const struct lword *w, int n);
 enum core_act core_key(struct core *c, const struct key *k);
 enum core_act core_click(struct core *c, enum zone_kind kind, int ref);
 void core_values(struct core *c, char *const *v, int n);

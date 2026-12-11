@@ -77,7 +77,24 @@ static const char cp_page[] =
     "\\fB\\-r\\fR\n"
     "copy directories recursively\n";
 
-static struct ttome *ssh, *keygen, *config, *cp;
+static const char sudo_text[] = "name = sudo\n"
+                                "brief = run as another user\n"
+                                "shelf = security\n"
+                                "usage = sudo [options] <command:text>...\n"
+                                "flag -u, --user <user:user> {\n"
+                                "\tbrief = run as <user>\n"
+                                "}\n"
+                                "flag -E, --preserve-env {\n"
+                                "\tbrief = keep the environment\n"
+                                "}\n"
+                                "flag -i {\n"
+                                "\tbrief = login shell\n"
+                                "}\n"
+                                "flag --chdir=<dir:dir> {\n"
+                                "\tbrief = run in <dir>\n"
+                                "}\n";
+
+static struct ttome *ssh, *keygen, *config, *cp, *sudo;
 static struct build b;
 static struct shape s;
 
@@ -261,6 +278,71 @@ static void test_values(void) {
 	      "a type with values takes only those");
 }
 
+static void test_split(void) {
+	struct lword *w;
+	int n;
+	CHECK(build_split("  a 'b c' \"d \\\"e\\\"\" f\\ g '' ", &w, &n) == 0 &&
+	          n == 5 && strcmp(w[0].text, "a") == 0 &&
+	          strcmp(w[1].text, "b c") == 0 &&
+	          strcmp(w[2].text, "d \"e\"") == 0 &&
+	          strcmp(w[3].text, "f g") == 0 && strcmp(w[4].text, "") == 0 &&
+	          w[1].rawn == 5 && strncmp(w[1].raw, "'b c'", 5) == 0,
+	      "a line splits into words as the shell does");
+	build_split_free(w, n);
+	CHECK(build_split(" \t ", &w, &n) == 0 && n == 0, "a blank line has none");
+	build_split_free(w, n);
+	CHECK(build_split("'it''s' '' x", &w, &n) == 0 && n == 3 &&
+	          strcmp(w[0].text, "it's") == 0 && strcmp(w[1].text, "") == 0,
+	      "two quotes inside quotes are one, as in hermit");
+	build_split_free(w, n);
+}
+
+static int loads(const struct ttome *t, const char *line, const char *want) {
+	struct lword *w;
+	int n, at;
+	if (build_split(line, &w, &n) < 0)
+		return 0;
+	int mode = build_mode_of(t, w, n, &at);
+	build_free(&b);
+	int rc = build_load(t, mode, &b, w, n, at);
+	build_split_free(w, n);
+	shape(t, mode);
+	return rc == 0 && is(s.cmd, want);
+}
+
+static void test_load(void) {
+	CHECK(loads(sudo, "-u root id", "sudo -u root id") &&
+	          build_marked(&b, piece(sudo, "-u")),
+	      "a flag and its value are loaded");
+	CHECK(loads(sudo, "--user=root id -a", "sudo -u root id -a"),
+	      "a long name with = and the words of the command");
+	CHECK(loads(sudo, "-uroot -E vim /etc/hosts",
+	            "sudo -u root -E vim /etc/hosts"),
+	      "a value glued to a short flag");
+	CHECK(loads(sudo, "-iE", "sudo -i -E <command>"), "short flags together");
+	CHECK(loads(sudo, "--chdir=/tmp ls", "sudo --chdir=/tmp ls") &&
+	          loads(sudo, "--chdir /tmp ls", "sudo --chdir=/tmp ls"),
+	      "a value after = in the pattern");
+	CHECK(loads(sudo, "-x --weird='a b' id", "sudo id -x --weird='a b'"),
+	      "what is not known goes to the end as written");
+	CHECK(loads(sudo, "-u root -- -weird", "sudo -u root -weird"),
+	      "-- ends the flags");
+	CHECK(
+	    loads(ssh, "-L 8080:localhost:80 web", "ssh -L 8080:localhost:80 web"),
+	    "a value is split along the literals of the flag");
+	CHECK(loads(ssh, "-vL8080:h:80 web uptime -p",
+	            "ssh -v -L 8080:h:80 web 'uptime -p'"),
+	      "the last hole takes the rest of the line");
+	CHECK(loads(ssh, "", "ssh <destination>"), "an empty line loads nothing");
+	CHECK(loads(sudo, "-u <user> <command>", "sudo -u <user> <command>") &&
+	          build_marked(&b, piece(sudo, "-u")) && b.nvals == 0,
+	      "a mark is an empty hole");
+	CHECK(loads(keygen, "-l -f key -E md5", "ssh-keygen -l -E md5 -f key"),
+	      "a mode is chosen by its word, and its holes filled");
+	CHECK(loads(keygen, "-v -l -f k", "ssh-keygen -l -v -f k"),
+	      "the flags written in a mode mark its groups");
+}
+
 static struct ttome *load(const char *text, size_t n, int troff) {
 	struct ttome_error err;
 	struct ttome *t =
@@ -275,7 +357,8 @@ int main(void) {
 	keygen = load(keygen_text, sizeof(keygen_text) - 1, 0);
 	config = load(config_text, sizeof(config_text) - 1, 0);
 	cp = load(cp_page, sizeof(cp_page) - 1, 1);
-	if (!ssh || !keygen || !config || !cp)
+	sudo = load(sudo_text, sizeof(sudo_text) - 1, 0);
+	if (!ssh || !keygen || !config || !cp || !sudo)
 		return 1;
 	test_usage();
 	test_mode();
@@ -283,7 +366,11 @@ int main(void) {
 	test_block();
 	test_troff();
 	test_values();
+	test_split();
+	test_load();
 	shape_free(&s);
+	build_free(&b);
+	ttome_free(sudo);
 	ttome_free(ssh);
 	ttome_free(keygen);
 	ttome_free(config);

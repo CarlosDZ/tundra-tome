@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,47 @@ static int main_run(void *ctx, const char *cmd) {
 	return fx_run(cmd);
 }
 
+struct cmdline {
+	struct lword *w;
+	int n, used;
+};
+
+static int main_assign(const char *s) {
+	if (!isalpha((unsigned char)*s) && *s != '_')
+		return 0;
+	while (isalnum((unsigned char)*s) || *s == '_')
+		s++;
+	return *s == '=';
+}
+
+static int main_line(const struct catalog *cat, const char *text,
+                     struct cmdline *l, struct target *want) {
+	memset(want, 0, sizeof(*want));
+	if (build_split(text, &l->w, &l->n) < 0)
+		return -1;
+	int first = 0;
+	while (first < l->n && main_assign(l->w[first].text))
+		first++;
+	if (first == l->n)
+		return -1;
+	const char *cmd = l->w[first].text;
+	const char *slash = strrchr(cmd, '/');
+	if (slash && slash[1])
+		cmd = slash + 1;
+	l->used = first + 1;
+	snprintf(want->name, sizeof(want->name), "%s", cmd);
+	if (first + 1 < l->n && l->w[first + 1].text[0] != '-') {
+		char two[CORE_NAME];
+		int k = snprintf(two, sizeof(two), "%s %s", cmd, l->w[first + 1].text);
+		int i = k > 0 && (size_t)k < sizeof(two) ? cat_find(cat, two) : -1;
+		if (i >= 0 && cat->v[i].parent) {
+			snprintf(want->name, sizeof(want->name), "%s", cat->v[i].name);
+			l->used = first + 2;
+		}
+	}
+	return 0;
+}
+
 static int main_target(const struct cli *cl, struct target *want) {
 	memset(want, 0, sizeof(*want));
 	size_t n = 0;
@@ -54,7 +96,7 @@ static int main_target(const struct cli *cl, struct target *want) {
 static int main_text(const struct cli *cl, const struct fx *fx,
                      const struct target *want) {
 	const struct catalog *cat = &fx->ix->cat;
-	if (cl->nnames == 0)
+	if (cl->nnames == 0 && !cl->line)
 		return out_library(stdout, cat) < 0 ? 1 : 0;
 	struct ttome *t = fx_load(fx, want);
 	if (!t) {
@@ -68,12 +110,12 @@ static int main_text(const struct cli *cl, const struct fx *fx,
 }
 
 static int main_tui(const struct cli *cl, const struct fx *fx,
-                    const struct target *want) {
+                    const struct target *want, const struct cmdline *l) {
 	struct tui_ops ops = {(void *)fx, main_load, main_values, main_current,
 	                      main_run};
 	struct core c;
 	core_init(&c, &fx->ix->cat, 80, 24);
-	if (cl->nnames == 0) {
+	if (cl->nnames == 0 && !l) {
 		core_library(&c);
 	} else {
 		c.want = *want;
@@ -85,6 +127,8 @@ static int main_tui(const struct cli *cl, const struct fx *fx,
 			return 1;
 		}
 		core_show(&c, t);
+		if (l)
+			core_line(&c, l->w + l->used, l->n - l->used);
 		tui_serve(&c, &ops);
 	}
 	const char *term = getenv("TERM");
@@ -116,7 +160,7 @@ int main(int argc, char **argv) {
 		break;
 	}
 	struct target want;
-	if (main_target(&cl, &want) < 0) {
+	if (mode != CLI_LINE && main_target(&cl, &want) < 0) {
 		fprintf(stderr, "tome: name too long\n");
 		return 2;
 	}
@@ -130,7 +174,14 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 	struct fx fx = {&ix, conf.manpath};
+	struct cmdline line = {0};
 	int rc;
+	if (mode == CLI_LINE && main_line(&ix.cat, cl.line, &line, &want) < 0) {
+		build_split_free(line.w, line.n);
+		index_free(&ix);
+		cli_usage(stderr, cl.prog);
+		return 2;
+	}
 	if (mode == CLI_APROPOS) {
 		int n = out_apropos(stdout, &ix.cat, cl.names, cl.nnames);
 		if (n == 0)
@@ -148,8 +199,9 @@ int main(int argc, char **argv) {
 	} else if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
 		rc = main_text(&cl, &fx, &want);
 	} else {
-		rc = main_tui(&cl, &fx, &want);
+		rc = main_tui(&cl, &fx, &want, mode == CLI_LINE ? &line : NULL);
 	}
+	build_split_free(line.w, line.n);
 	index_free(&ix);
 	return rc;
 }

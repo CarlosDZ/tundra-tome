@@ -1531,3 +1531,19 @@ enum core_act core_click(struct core *c, enum zone_kind kind, int ref) {
 	}
 	return CORE_NONE;
 }
+
+void core_line(struct core *c, const struct lword *w, int n) {
+	if (!c->t || c->t->troff)
+		return;
+	int at;
+	int m = build_mode_of(c->t, w, n, &at);
+	if (m >= 0) {
+		snprintf(c->at.mode, sizeof(c->at.mode), "%s", c->t->pieces[m].head);
+		core_enter(c);
+	}
+	build_free(&c->build);
+	if (build_load(c->t, c->mode, &c->build, w, n, at) < 0)
+		c->oom = 1;
+	core_rebuild(c);
+	core_current_check(c);
+}
