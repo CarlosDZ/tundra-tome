@@ -60,12 +60,12 @@ int core_header(const struct core *c) {
 }
 
 int core_list_height(const struct core *c) {
-	int lh = c->h - core_header(c);
+	int lh = c->h - core_header(c) - 1;
 	return lh > 1 ? lh : 1;
 }
 
 int core_rel_height(const struct core *c) {
-	int rh = c->h - (c->pg.up ? 1 : 0) - 1;
+	int rh = c->h - 2;
 	return rh > 1 ? rh : 1;
 }
 
@@ -1375,10 +1375,30 @@ static void core_drop(struct core *c) {
 	core_current_check(c);
 }
 
+static void core_wheel(struct core *c, int d) {
+	if (c->input == INPUT_SEARCH && c->nhits) {
+		c->hsel += d;
+		if (c->hsel < 0)
+			c->hsel = 0;
+		if (c->hsel >= c->nhits)
+			c->hsel = c->nhits - 1;
+	} else if (c->input == INPUT_HOLE && c->nmenu) {
+		core_menu_move(c, d);
+	} else if (c->input == INPUT_LIST && !c->hinting) {
+		core_move(c, 3 * d);
+	}
+}
+
 enum core_act core_key(struct core *c, const struct key *k) {
 	if (!c->shown)
 		return k->code == 'q' && !k->mods ? CORE_QUIT : CORE_NONE;
 	c->msg[0] = '\0';
+	if (k->code == KEY_WHEEL_UP || k->code == KEY_WHEEL_DOWN) {
+		core_wheel(c, k->code == KEY_WHEEL_UP ? -1 : 1);
+		return CORE_NONE;
+	}
+	if (k->code == KEY_MOUSE || k->code == KEY_UNKNOWN)
+		return CORE_NONE;
 	switch (c->input) {
 	case INPUT_CONFIRM:
 		return core_confirm_key(c, k);
@@ -1447,6 +1467,67 @@ enum core_act core_key(struct core *c, const struct key *k) {
 		if (!c->t || c->focus == FOCUS_RELATED)
 			return core_right(c);
 		return core_send(c, (k->mods & MOD_SHIFT) != 0);
+	}
+	return CORE_NONE;
+}
+
+enum core_act core_click(struct core *c, enum zone_kind kind, int ref) {
+	if (!c->shown)
+		return CORE_NONE;
+	c->msg[0] = '\0';
+	c->hinting = 0;
+	c->count = 0;
+	if (c->input == INPUT_CONFIRM)
+		c->input = INPUT_LIST;
+	if (c->input == INPUT_HOLE && kind != ZONE_HOLE && kind != ZONE_MENU)
+		core_hole_leave(c);
+	if (c->input == INPUT_SEARCH && kind != ZONE_HIT && kind != ZONE_SEARCH)
+		c->input = INPUT_LIST;
+	switch (kind) {
+	case ZONE_LINE: {
+		if (ref < 0 || ref >= c->pg.nlines)
+			return CORE_NONE;
+		int again = c->focus == FOCUS_LIST && c->cur == ref;
+		c->focus = FOCUS_LIST;
+		c->cur = ref;
+		core_scroll(c);
+		int row = core_row(c);
+		if (again && row >= 0 && c->pg.rows[row].open) {
+			core_set_open(c, row, 0);
+			return CORE_NONE;
+		}
+		return core_right(c);
+	}
+	case ZONE_REL:
+		if (ref < 0 || ref >= c->pg.nrel)
+			return CORE_NONE;
+		return core_open(c, c->pg.rel[ref]);
+	case ZONE_UP:
+		return core_up(c);
+	case ZONE_LINK:
+		if (ref < 0 || ref >= c->pg.nlinks)
+			return CORE_NONE;
+		return core_open(c, c->pg.links[ref]);
+	case ZONE_HOLE:
+		core_hole_enter(c, ref);
+		return CORE_NONE;
+	case ZONE_HIT:
+		if (c->input != INPUT_SEARCH || ref < 0 || ref >= c->nhits)
+			return CORE_NONE;
+		c->hsel = ref;
+		return core_choose(c);
+	case ZONE_MENU:
+		if (c->input != INPUT_HOLE || ref < 0 || ref >= c->nmenu)
+			return CORE_NONE;
+		c->msel = ref;
+		core_menu_pick(c);
+		return CORE_NONE;
+	case ZONE_SEARCH:
+		if (c->input != INPUT_SEARCH)
+			core_search_open(c);
+		return CORE_NONE;
+	case ZONE_NONE:
+		return CORE_NONE;
 	}
 	return CORE_NONE;
 }

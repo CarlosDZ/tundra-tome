@@ -20,5 +20,6 @@ size_t utf8_decode(const char *s, size_t n, uint32_t *cp);
 size_t utf8_encode(uint32_t cp, char *out);
 int text_width(const char *s, size_t n);
 size_t text_fit(const char *s, size_t n, int cols);
+void text_unhole(struct buf *out, const char *s);
 
 #endif

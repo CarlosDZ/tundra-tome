@@ -7,6 +7,7 @@
 #include "catalog.h"
 
 #define PAGE_INDENT 2
+#define PAGE_GUTTER 2
 #define PAGE_LIST_MIN 20
 #define PAGE_REL_MAX 32
 

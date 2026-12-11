@@ -93,6 +93,7 @@ static int page_add_row(struct page *pg, enum row_kind kind, int ref, int up,
 	r->ref = ref;
 	r->up = up;
 	r->open = openset_has(open, row_key(kind, ref));
+	r->mark = 0;
 	r->line = -1;
 	return pg->nrows++;
 }
@@ -561,7 +562,7 @@ static void page_widths(struct page *pg, int width) {
 			rw = width - PAGE_LIST_MIN - 2;
 		pg->rel_width = rw > 0 ? rw : 0;
 	}
-	pg->list_width = width - (pg->rel_width ? pg->rel_width + 2 : 0);
+	pg->list_width = width - PAGE_GUTTER - pg->rel_width;
 }
 
 static int page_group_of(enum ttome_piece_kind k) {

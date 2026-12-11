@@ -33,6 +33,18 @@ enum core_input { INPUT_LIST, INPUT_HOLE, INPUT_SEARCH, INPUT_CONFIRM };
 
 enum hint_kind { HINT_UP, HINT_LINK, HINT_REL };
 
+enum zone_kind {
+	ZONE_NONE,
+	ZONE_LINE,
+	ZONE_REL,
+	ZONE_UP,
+	ZONE_LINK,
+	ZONE_HOLE,
+	ZONE_HIT,
+	ZONE_MENU,
+	ZONE_SEARCH
+};
+
 struct target {
 	char name[CORE_NAME];
 	char section[16];
@@ -132,6 +144,7 @@ enum core_act core_open(struct core *c, const char *link);
 int core_show(struct core *c, struct ttome *t);
 void core_fail(struct core *c, const char *msg);
 enum core_act core_key(struct core *c, const struct key *k);
+enum core_act core_click(struct core *c, enum zone_kind kind, int ref);
 void core_values(struct core *c, char *const *v, int n);
 void core_current(struct core *c, const char *out);
 void core_ran(struct core *c, int status);

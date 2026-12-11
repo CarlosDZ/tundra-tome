@@ -226,7 +226,7 @@ static void test_family(void) {
 	          strcmp(pg.rel[1], "scp") == 0 && strcmp(pg.up, "ssh") == 0,
 	      "a linked tome relates to its book and the other linked");
 	page_build(&pg, &cat, tome("git"), -1, &open, 80, NULL);
-	CHECK(pg.nrel == 0 && pg.list_width == 80 && pg.nrows == 1 &&
+	CHECK(pg.nrel == 0 && pg.list_width == 78 && pg.nrows == 1 &&
 	          pg.rows[0].kind == ROW_SUB &&
 	          strcmp(row_text(0), "commit -- record changes") == 0 &&
 	          strcmp(page_row_name(&pg, 0), "git commit") == 0,

@@ -23,6 +23,9 @@ enum {
 	KEY_F1,
 	KEY_F12 = KEY_F1 + 11,
 	KEY_PASTE,
+	KEY_MOUSE,
+	KEY_WHEEL_UP,
+	KEY_WHEEL_DOWN,
 	KEY_UNKNOWN,
 };
 
@@ -33,6 +36,9 @@ struct key {
 	unsigned mods;
 	const char *text;
 	size_t len;
+	int x, y;
 };
+
+size_t key_decode(const char *buf, size_t n, int final, struct key *k);
 
 #endif

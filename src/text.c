@@ -130,3 +130,19 @@ size_t text_fit(const char *s, size_t n, int cols) {
 	}
 	return i;
 }
+
+void text_unhole(struct buf *out, const char *s) {
+	int in = 0, skip = 0;
+	for (; s && *s; s++) {
+		if (*s == '<') {
+			in = 1;
+			skip = 0;
+		} else if (*s == '>') {
+			in = skip = 0;
+		} else if (*s == ':' && in) {
+			skip = 1;
+		}
+		if (!skip || *s == '>')
+			buf_addc(out, *s);
+	}
+}
