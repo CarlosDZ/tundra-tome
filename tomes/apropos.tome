@@ -1,0 +1,11 @@
+name = apropos
+with = tome
+brief = list the pages whose name or brief have these words
+shelf = tundra
+usage = apropos <word:text>...
+
+concept apropos is tome {
+	keys = search find keyword man -k
+	text = "The same as man -k. The search of [[tome]] with / finds by
+	synonyms and forgives typos too."
+}

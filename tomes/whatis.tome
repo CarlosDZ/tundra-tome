@@ -1,0 +1,10 @@
+name = whatis
+with = tome
+brief = the line of each named page
+shelf = tundra
+usage = whatis <name:text>...
+
+concept whatis is tome {
+	keys = brief name man -f
+	text = "The same as man -f, from the index of [[tome]]."
+}

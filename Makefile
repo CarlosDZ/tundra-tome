@@ -65,8 +65,10 @@ DESTDIR ?=
 
 install: $(TARGET)
 	install -Dm755 $(TARGET) $(DESTDIR)$(PREFIX)/bin/$(TARGET)
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/tundra/tome tomes/*.tome
 	install -Dm644 LICENSE $(DESTDIR)$(PREFIX)/share/licenses/tundra-tome/LICENSE
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/$(TARGET)
+	rm -f $(patsubst tomes/%,$(DESTDIR)$(PREFIX)/share/tundra/tome/%,$(wildcard tomes/*.tome))
 	rm -rf $(DESTDIR)$(PREFIX)/share/licenses/tundra-tome

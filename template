@@ -6,6 +6,10 @@ depends="tundra-libtome>=0.1_0"
 build_style=gnu-makefile
 makedepends="tundra-libtome-devel"
 make_check_target=check-unit
+alternatives="
+ man:man:/usr/bin/tome
+ man:apropos:/usr/bin/tome
+ man:whatis:/usr/bin/tome"
 short_desc="Manual of Tundra OS"
 maintainer="Tundra OS <CarlosDZ@tundra>"
 license="GPL-3.0-or-later"

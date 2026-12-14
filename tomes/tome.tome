@@ -1,0 +1,123 @@
+name = tome
+brief = the manual of Tundra
+shelf = tundra
+usage = tome [<name:text>] [<subcommand:text>...]
+
+mode --line {
+	brief = open the tome of a command line, with the line loaded
+	usage = tome --line <command:text>
+	text = "The flags of the line are marked and its values are in their
+	holes; what the tome does not know stays at the end as written. Enter
+	gives the command back. hermit runs it for ? in normal mode."
+}
+
+mode --version {
+	brief = print the version
+	usage = tome --version
+}
+
+mode --help {
+	brief = print the usage
+	usage = tome --help
+}
+
+task Open the library {
+	keys = shelves list all pages index
+	command = tome
+	text = "The tomes by shelf, and the troff pages in the shelf of their
+	section. / searches them by name and by what they do."
+}
+
+task Read the page of a command {
+	keys = help manual documentation
+	command = tome <name:text>
+	text = "A tome when the program has one, and its troff page if not. A
+	subcommand goes after its command: tome git commit."
+}
+
+task Read the page of a file {
+	keys = configuration config path
+	command = tome <path:file>
+	text = "The tome that documents a file, by its path."
+}
+
+task Find a page by what it does {
+	keys = search find apropos keyword
+	command = apropos <word:text>
+}
+
+task Read a page as text {
+	keys = plain pager print grep
+	command = tome <name:text> | less
+	text = "When its output is not a terminal, tome writes the page as text."
+}
+
+concept Moving in a page {
+	keys = keys keyboard navigate move fold unfold
+	text = "j and k, or the arrows, move; a count before them moves that many.
+	l unfolds, or opens a subcommand, a mode or a link; h folds, or goes up
+	a level. Tab switches between the list and Related. Ctrl+O goes back.
+
+	f puts a letter on each visible link, and typing it follows the link.
+	/ searches the library, or the book of the tome. q and Ctrl+C quit."
+}
+
+concept Building a command {
+	keys = builder build mark hole run copy
+	text = "On a cover, Space marks a flag or a key and writes in its hole,
+	and i writes in a hole. Inside a hole, Tab and Shift+Tab move between
+	holes, Ctrl+J and Ctrl+K choose a value, and Esc goes back to the list.
+	X drops what was built.
+
+	Enter leaves the command in the line of hermit, with an empty hole
+	as <name>; on the tome of a file it copies the block. Shift+Enter and !
+	run the command after asking."
+}
+
+concept Writing a tome {
+	keys = write tome format own page
+	text = "A tome is a text file, name.tome, and a subcommand goes in
+	name-sub.tome; the tomes in /usr/share/tundra/tome are examples. Tomes
+	of the user win over the tomes of the system. A tome runs commands, so
+	it is read only if it belongs to the user or to root and nobody else can
+	write it or its folder."
+}
+
+file /usr/share/tundra/tome {
+	brief = tomes of the system
+}
+
+file ~/.local/share/tundra/tome {
+	brief = tomes of the user; they win over the system's
+}
+
+file ~/.cache/tundra/tome/man {
+	brief = index of the troff pages in MANPATH
+}
+
+env MANPATH {
+	brief = folders of troff pages
+	text = "Split by :. Without it, /usr/local/share/man:/usr/share/man."
+}
+
+env HERMIT_LINE {
+	brief = file where Enter leaves the command
+	text = "hermit sets it. Without it, tome prints the command and copies
+	it with OSC 52."
+}
+
+env TERM {
+	brief = linux draws the symbols in ASCII
+}
+
+exit 0 {
+	brief = success
+}
+
+exit 1 {
+	brief = what was asked cannot be opened, or nothing was found
+}
+
+exit 2 {
+	brief = invalid usage
+}

@@ -1,0 +1,34 @@
+name = man
+with = tome
+brief = the manual pages, read by tome
+shelf = tundra
+usage = man [<section:section>] <name:text> [<subcommand:text>...]
+
+type section {
+	values = 1 2 3 4 5 6 7 8 9 n l
+}
+
+mode -k {
+	brief = list the pages whose name or brief have these words
+	usage = man -k <word:text>...
+	text = "The same as [[apropos]]."
+}
+
+mode -f {
+	brief = the line of each named page
+	usage = man -f <name:text>...
+	text = "The same as [[whatis]]."
+}
+
+task Read the page of a file {
+	keys = configuration format section 5
+	command = man 5 <name:text>
+	text = "With section 5, man opens the tome of a file called <name> when
+	there is one."
+}
+
+concept man is tome {
+	keys = tome man-db pager
+	text = "man, apropos and whatis are [[tome]] under other names. A page
+	opens in tome, and goes out as text when the output is not a terminal."
+}

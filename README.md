@@ -25,6 +25,10 @@ tome writes the page as text. `man 5 name` opens the tome of a file called
 the line loaded in the builder: its flags marked and its values in their
 holes; what the tome does not know stays at the end as written.
 
+The package links `man`, `apropos` and `whatis` to `tome` through the `man`
+group of xbps-alternatives, and installs their tomes and the tome of `tome`
+from `tomes/`.
+
 ## Keys
 
 | Key | Does |
