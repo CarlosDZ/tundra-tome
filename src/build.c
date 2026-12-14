@@ -676,16 +676,36 @@ void build_split_free(struct lword *w, int n) {
 	free(w);
 }
 
+static int mode_takes_word(const struct ttome *t, const char *w) {
+	for (int k = 0; k < t->npieces; k++) {
+		const struct ttome_piece *pc = &t->pieces[k];
+		for (int m = 0; pc->kind == TTOME_FLAG && m < pc->nnames; m++) {
+			if (strcmp(pc->names[m], w) != 0 || pc->sep != ' ')
+				continue;
+			for (int j = 0; j < pc->arg.ntoks; j++)
+				if (pc->arg.toks[j].kind == TTOME_HOLE)
+					return 1;
+		}
+	}
+	return 0;
+}
+
 int build_mode_of(const struct ttome *t, const struct lword *w, int n,
                   int *at) {
 	*at = -1;
-	for (int i = 0; i < n; i++)
+	for (int i = 0; i < n; i++) {
+		const char *s = w[i].text;
+		if (s[0] != '-' || strcmp(s, "--") == 0)
+			return -1;
 		for (int k = 0; k < t->npieces; k++)
 			if (t->pieces[k].kind == TTOME_MODE &&
-			    strcmp(t->pieces[k].head, w[i].text) == 0) {
+			    strcmp(t->pieces[k].head, s) == 0) {
 				*at = i;
 				return k;
 			}
+		if (mode_takes_word(t, s))
+			i++;
+	}
 	return -1;
 }
 

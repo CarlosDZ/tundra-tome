@@ -92,6 +92,10 @@ static const char sudo_text[] = "name = sudo\n"
                                 "}\n"
                                 "flag --chdir=<dir:dir> {\n"
                                 "\tbrief = run in <dir>\n"
+                                "}\n"
+                                "mode -l {\n"
+                                "\tbrief = list\n"
+                                "\tusage = sudo -l [-u <user:user>]\n"
                                 "}\n";
 
 static struct ttome *ssh, *keygen, *config, *cp, *sudo;
@@ -341,6 +345,12 @@ static void test_load(void) {
 	      "a mode is chosen by its word, and its holes filled");
 	CHECK(loads(keygen, "-v -l -f k", "ssh-keygen -l -v -f k"),
 	      "the flags written in a mode mark its groups");
+	CHECK(loads(keygen, "-f -x -l", "ssh-keygen -l -f -x"),
+	      "a mode after the argument of a flag");
+	CHECK(loads(sudo, "-u root -l", "sudo -l -u root"),
+	      "a mode after a flag and its value");
+	CHECK(loads(sudo, "-u root ls -l", "sudo -u root ls -l"),
+	      "a word after the command is not a mode of the tome");
 }
 
 static struct ttome *load(const char *text, size_t n, int troff) {
